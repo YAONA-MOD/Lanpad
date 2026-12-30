@@ -322,6 +322,7 @@ struct Pad {
         dragKey.clear();
     }
     void search() {
+        resetBlink = true;
         photoPath.clear();
         photoArt.Reset();
         if (arranging)
@@ -712,25 +713,18 @@ struct Pad {
             r.dc->DrawBitmap(r.liquid.search.art.Get(), b);
         if (f > .001f)
             r.roundBox(b, 21, 0xffffff, .28f * clamp1(f), 1);
-        wstring s = query + composition;
-        bool empty = s.empty();
+        bool empty = query.empty() && composition.empty();
         float x = empty ? cx() - 24 : b.left + 25;
         if (arranging) {
             r.caption(L"整理中     ·     完成   Esc", cx(), y, 215, 16, 1, 550);
         } else {
             r.circle(x, y - 1, 5.65f, .80f, 1.55f);
             r.line(x + 4, y + 3, x + 8.3f, y + 7.3f, 1.7f, .80f);
-            if (empty)
+            if (empty) {
                 r.text(L"搜索", cx() + 10, y, 158, 34, 15, .84f);
-            else {
-                while (s.size() > 1) {
-                    DWRITE_TEXT_METRICS m = {};
-                    r.layout(s, 3000, 36, 17, 400)->GetMetrics(&m);
-                    if (m.width < b.right - b.left - 102)
-                        break;
-                    s.erase(0, 1);
-                }
-                r.text(s, cx(), y, int(b.right - b.left - 85), 36, 17);
+                paintCaret(cx() - 9, y, 18);
+            } else {
+                paintSearch(b.left + 46, b.right - 46, y, 17);
                 float u = b.right - 24;
                 r.circle(u, y, 9, .25f);
                 cross(u, y, 3.6f, 1);
@@ -906,6 +900,7 @@ struct Pad {
 #include "updates.inl"
 #include "runtime.inl"
     void drawFrame() {
+        syncCaret();
         if (!dockVisible() || ui.active())
             dismissPeek();
         r.liquid.side = float(opt[Side]);
@@ -1051,6 +1046,8 @@ struct Pad {
         } else if (c >= 32 && c != 127 && query.size() < 80)
             query += c;
         search();
+        if (!quick && query.empty() && c == 8)
+            animate(focus, 1, .24f);
     }
     void back() {
         if (inFolder())
@@ -1332,6 +1329,7 @@ struct Pad {
             return;
         }
         if (!sub && inside(searchBox(), p)) {
+            resetBlink = true;
             if (p.x > searchBox().right - 44) {
                 query.clear();
                 search();
@@ -1805,6 +1803,7 @@ struct Pad {
         draw();
     }
     void show(bool compact = false) {
+        resetBlink = true;
         if (GetForegroundWindow() != win)
             previousFront = GetForegroundWindow();
         leaveBar();
@@ -1902,6 +1901,9 @@ struct Pad {
             DestroyIcon(ni.hIcon);
     }
     void ime(LPARAM flags) {
+        resetBlink = true;
+        if (!flags || (flags & GCS_COMPSTR))
+            imeCursor = -1;
         auto im = ImmGetContext(win);
         if (!im)
             return;
@@ -1916,6 +1918,8 @@ struct Pad {
                 ImmGetCompositionStringW(im, GCS_COMPSTR, composition.data(), n);
             }
         }
+        if (flags & GCS_CURSORPOS)
+            imeCursor = ImmGetCompositionStringW(im, GCS_CURSORPOS, nullptr, 0);
         ImmReleaseContext(win, im);
     }
     LRESULT message(UINT msg, WPARAM w, LPARAM l) {
@@ -1974,11 +1978,17 @@ struct Pad {
                 return peekHit(p) >= 0 || inside(dockBox(), p) || dockAt(p) >= 0 ? HTCLIENT : HTTRANSPARENT;
             }
             return DefWindowProcW(win, msg, w, l);
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            resetBlink = true;
+            wakeUntil = max(wakeUntil, t + .025);
+            return DefWindowProcW(win, msg, w, l);
         case WM_ACTIVATE:
             if (LOWORD(w) == WA_INACTIVE && !menu)
                 hide();
             return 0;
         case WM_SETTINGCHANGE:
+            resetBlink = true;
             systemLight();
             needsLayer = true;
             if (w == SPI_SETDESKWALLPAPER)
@@ -2061,6 +2071,16 @@ struct Pad {
                 openTray();
             return 0;
         case WM_TIMER:
+            if (w == caretTimer) {
+                if (!visible || !searchEditing() || GetFocus() != win) {
+                    KillTimer(win, caretTimer);
+                    caretLit = caretActive = false;
+                } else if (caretActive && !resetBlink && composition.empty()) {
+                    caretLit = !caretLit;
+                    wakeUntil = max(wakeUntil, t);
+                }
+                return 0;
+            }
             if (w == 80) {
                 updateSchedule();
                 return 0;
@@ -2275,6 +2295,8 @@ struct Pad {
             wakeUntil = max(wakeUntil, t + .05);
             return DefWindowProcW(win, msg, w, l & ~GCS_COMPSTR);
         case WM_IME_ENDCOMPOSITION:
+            resetBlink = true;
+            imeCursor = -1;
             composition.clear();
             break;
         default:

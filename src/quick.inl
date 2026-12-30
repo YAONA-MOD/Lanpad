@@ -65,6 +65,67 @@ void fitQuick(bool finalSize = false) {
     SetWindowPos(win, HWND_TOPMOST, b.left + (b.right - b.left - w) / 2, y, w, h, SWP_NOACTIVATE);
     t = frameTime;
 }
+// Blink only while a search field has keyboard focus. A tick requests a single frame.
+static constexpr UINT_PTR caretTimer = 83;
+bool caretActive = false, caretLit = false, resetBlink = true;
+int imeCursor = -1;
+bool searchEditing() const {
+    return !desktopBar && !ui.active() && !arranging && opened.empty() && opening.to &&
+           (quick || focus.to || !query.empty() || !composition.empty());
+}
+void syncCaret() {
+    bool active = searchEditing() && (test || (visible && win && GetFocus() == win));
+    if (!resetBlink && active == caretActive)
+        return;
+    resetBlink = false;
+    caretLit = caretActive = active;
+    if (!win || test)
+        return;
+    KillTimer(win, caretTimer);
+    if (active && composition.empty() && !reduced) {
+        UINT interval = GetCaretBlinkTime();
+        if (interval && interval != INFINITE)
+            SetTimer(win, caretTimer, interval, nullptr);
+    }
+}
+struct SearchLine {
+    IDWriteTextLayout *layout;
+    float origin, caret, underline, end;
+};
+SearchLine searchLine(float left, float right, int size) {
+    auto value = query + composition;
+    // Shape the whole line once, including trailing spaces and UTF-16 clusters.
+    auto layout = r.layout(value, 8192, size * 2, size, quick ? 500 : 400);
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+    float width = m.widthIncludingTrailingWhitespace;
+    float start = quick ? left : max(left, (left + right - width) * .5f);
+    auto advance = [&](size_t pos) {
+        if (pos >= value.size())
+            return width;
+        float x = 0, y = 0;
+        DWRITE_HIT_TEST_METRICS hit{};
+        return SUCCEEDED(layout->HitTestTextPosition(UINT32(pos), FALSE, &x, &y, &hit)) ? x - m.left : width;
+    };
+    float cursor = composition.empty() || imeCursor < 0 ? width : advance(query.size() + imeCursor);
+    start -= max(0.f, start + cursor - right + 5);
+    return {layout, start - m.left, start + cursor, start + advance(query.size()), start + width};
+}
+void paintCaret(float x, float y, float height) {
+    if (caretLit)
+        r.roundBox(RectF(x - 1, y - height * .5f, x + 1, y + height * .5f), 1, 0xa6dfff, 1);
+}
+void paintSearch(float left, float right, float y, int size) {
+    auto line = searchLine(left, right, size);
+    auto dc = r.dc.Get();
+    dc->PushAxisAlignedClip(RectF(left - 2, y - size, right, y + size), D2D1_ANTIALIAS_MODE_ALIASED);
+    dc->DrawTextLayout({line.origin, y - size}, line.layout, r.color(0xffffff, 1),
+                       D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+    if (!composition.empty())
+        r.line(line.underline, y + size * .77f, line.end, y + size * .77f, 1, .8f);
+    paintCaret(line.caret + (line.caret == line.end ? 2.5f : 0.f), y + .5f, size * 1.10f);
+    dc->PopAxisAlignedClip();
+}
 void drawQuick() {
     auto &lens = r.liquid;
     auto dc = r.dc.Get();
@@ -90,15 +151,12 @@ void drawQuick() {
                      base);
     panelSurface(b, 31, 1, lens.spot.art);
     r.symbol(0xe721, b.left + 43, 101, 26, .91f);
-    auto display = query + composition;
-    while (display.size() > 36)
-        display.erase(0, 1);
-    if (display.empty())
-        r.caption(L"搜索应用、文件或系统设置", b.left + 77, 100, 554, 24, .65f, 420, 0xffffff, -1);
-    else
-        r.caption(display, b.left + 77, 100, 554, 24, 1, 500, 0xffffff, -1);
-    if (!composition.empty())
-        r.line(b.left + 77, 120, b.left + 77 + min(506.f, 24.f * float(display.size())), 120, 1, .78f);
+    float left = b.left + 77;
+    if (query.empty() && composition.empty()) {
+        r.caption(L"搜索应用、文件或系统设置", left + 5, 100, 548, 24, .65f, 420, 0xffffff, -1);
+        paintCaret(left, 100.5f, 26);
+    } else
+        paintSearch(left, b.right - 100, 100, 24);
     keyCap(L"Esc", b.right - 48, 101, 45, .87f);
     r.line(b.left + 23, 143, b.right - 23, 143, 1, .17f);
     dc->PushAxisAlignedClip(RectF(b.left, b.top, b.right, b.bottom - 8), D2D1_ANTIALIAS_MODE_ALIASED);

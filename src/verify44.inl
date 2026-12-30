@@ -33,3 +33,39 @@
     u.updatePrefs = {};
     u.reset();
 }
+{
+    u.reset();
+    u.quick = true;
+    u.opening.set(1);
+    u.search();
+    u.syncCaret();
+    expect(u.caretLit, "empty quick search shows insertion point");
+    u.caretLit = false;
+    u.type(L'a');
+    u.type(L'd');
+    shot(L"caret441.png");
+    expect(u.caretLit, "typing immediately restores caret");
+    float end = u.searchLine(0, 550, 24).caret;
+    u.type(L' ');
+    expect(end > 10 && u.searchLine(0, 550, 24).caret > end, "caret tracks trailing whitespace");
+    u.composition = L"拼音";
+    u.imeCursor = 1;
+    auto imeLine = u.searchLine(0, 550, 24);
+    expect(imeLine.underline < imeLine.caret && imeLine.caret < imeLine.end, "IME cursor inside composition");
+    u.composition.clear();
+    u.imeCursor = -1;
+    u.query = wstring(80, L'搜');
+    auto longLine = u.searchLine(0, 550, 24);
+    expect(longLine.caret > 540 && longLine.caret < 550, "long text scrolls with insertion point");
+    u.quick = false;
+    u.reset();
+    u.syncCaret();
+    expect(!u.caretActive, "idle grid has no blinking timer");
+    u.type(L'搜');
+    u.syncCaret();
+    expect(u.caretLit, "main search has caret");
+    u.type(8);
+    u.syncCaret();
+    expect(u.caretLit && u.query.empty(), "deleting final character keeps focus");
+    u.reset();
+}
