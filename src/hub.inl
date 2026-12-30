@@ -50,14 +50,15 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   4.4.1", 112, 640, 165, 13, a * .53f, 450);
+    r.caption(L"Lanpad   4.4.2", 112, 640, 165, 13, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
     cross(761, 48, 5, .94f * a);
     static constexpr const wchar_t *extra[] = {
         L"智能整理预览", L"已隐藏的应用", L"重复与旧版本", L"管理收藏",   L"主题与桌面", L"图标质量",
-        L"动态 Dock",    L"搜索与指令",   L"图标包与增强", L"创意工作流", L"软件更新"};
+        L"动态 Dock", L"搜索与指令", L"图标包与增强", L"创意工作流", L"软件更新",
+        L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -260,13 +261,30 @@ void paintSettings() {
         group(112, 125);
         parameter(Dock, 145);
         row(223, 201, L"管理收藏", to_wstring(pins.size()));
-        caption(L"拖入 Dock 可固定应用，拖出可取消固定。圆点表示正在运行。", 269);
-        group(298, 308);
-        row(221, 332, L"智能整理预览");
-        row(222, 391, L"已隐藏的应用", to_wstring(hidden.size()));
-        row(224, 450, L"重复与旧版本");
-        row(3, 509, L"检查应用与修复路径");
-        row(9, 568, L"撤销整理", L"Ctrl + Z");
+        group(260, 386);
+        row(550, 293, L"应用来源与筛选");
+        row(551, 346, L"自动隐藏的应用", to_wstring(count_if(filtered.begin(), filtered.end(), [&](auto &k) {
+                return !hidden.contains(k) && !broken.contains(k);
+            })));
+        row(222, 399, L"手动隐藏的应用", to_wstring(hidden.size()));
+        row(3, 452, L"检查应用与修复路径");
+        row(224, 505, L"重复与旧版本");
+        row(221, 558, L"智能整理预览");
+        row(9, 611, L"撤销整理", L"Ctrl + Z");
+    } else if (hub == 21) {
+        caption(L"选择默认显示的应用。手动隐藏和单独恢复的项目优先。", 117);
+        group(144, 399);
+        for (int i = 0; i < int(size(library::sourceNames)); ++i) {
+            float y = 172 + 49.f * i;
+            bool on = (sources.enabled & (1u << i)) != 0;
+            if (zone(560 + i, centered(509, y, 514, 47)))
+                r.roundBox(centered(509, y, 514, 47), 13, 0xffffff, .11f * a);
+            r.caption(library::sourceNames[i], 265, y, 395, 17, a, 480, 0xffffff, -1);
+            r.roundBox(centered(724, y, 51, 29), 15, on ? 0x27c77d : 0xffffff, a * (on ? .98f : .21f));
+            r.circle(on ? 735 : 713, y, 11.7f, a);
+        }
+        group(559, 62);
+        row(552, 590, L"自定义应用目录", to_wstring(sources.dirs.size()));
     } else if (hub == 7) {
         group(120, 205);
         const wchar_t *labels[] = {L"唤起启动台", L"独立搜索", L"智能整理"};
@@ -444,20 +462,42 @@ void paintSettings() {
         else
             caption(L"当前没有可整理的应用", 198);
     } else {
-        Keys keys = hub == 11 ? Keys(hidden.begin(), hidden.end()) : hub == 12 ? review() : pins;
-        erase_if(keys, [&](auto &key) { return broken.contains(key) || !cat.apps.contains(key); });
+        Keys keys = hub == 11   ? Keys(hidden.begin(), hidden.end())
+                    : hub == 12 ? review()
+                    : hub == 22 ? Keys(filtered.begin(), filtered.end())
+                    : hub == 23 ? sources.dirs
+                                : pins;
+        if (hub != 23)
+            erase_if(keys, [&](auto &key) {
+                return broken.contains(key) || !cat.apps.contains(key) || (hub == 22 && hidden.contains(key));
+            });
         ui.targets = keys;
         int count = max(1, (int(keys.size()) + 7) / 8);
         managePage = clamp(managePage, 0, count - 1);
-        caption(hub == 12   ? L"根据名称、版本和目标判断。点击隐藏，程序和文件会保留。"
-                : hub == 13 ? L"点击取消固定。应用仍可能出现在最近使用中。"
-                            : L"点击恢复显示。失效应用在路径恢复后才会出现。",
-                120);
+        if (hub == 23) {
+            r.caption(L"扫描本级和下两级的程序与快捷方式。", 249, 120, 373, 15, a * .8f, 480, 0xffffff, -1);
+            button(553, 704, 120, 126, L"添加目录", true);
+        } else
+            caption(hub == 22   ? L"右侧为过滤原因。点击单个应用可恢复，后续扫描会保留。"
+                    : hub == 12 ? L"根据名称、版本和目标判断。点击隐藏，程序和文件会保留。"
+                    : hub == 13 ? L"点击取消固定。应用仍可能出现在最近使用中。"
+                                : L"点击恢复显示。失效应用在路径恢复后才会出现。",
+                    120);
         for (int j = 0; j < 8 && j + managePage * 8 < int(keys.size()); j++) {
             auto &k = keys[j + managePage * 8];
             float y = 179 + j * 53.f;
             group(y - 24, 48);
-            row(500 + j, y, cat.name(k), hub == 11 ? L"恢复" : hub == 12 ? L"隐藏" : L"取消固定");
+            if (hub == 23) {
+                row(500 + j, y, k.size() > 36 ? L"…" + k.substr(k.size() - 35) : k, L"移除目录");
+            } else if (hub == 22) {
+                auto reason = sources.reason(k, cat.apps.at(k), cat.rules.at(k));
+                wstring why = L"目录已移除";
+                for (int i = 0; i < int(size(library::sourceNames)); i++)
+                    if (reason & (1u << i))
+                        why = library::sourceNames[i];
+                row(500 + j, y, cat.name(k), why);
+            } else
+                row(500 + j, y, cat.name(k), hub == 11 ? L"恢复" : hub == 12 ? L"隐藏" : L"取消固定");
         }
         if (keys.empty())
             caption(L"暂无项目", 195);
@@ -546,6 +586,12 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
+    if (id >= 560 && id < 560 + int(size(library::sourceNames))) {
+        auto next = sources;
+        next.enabled ^= 1u << (id - 560);
+        changeSources(move(next));
+        return;
+    }
     if (id >= 540 && id <= 546) {
         updateAction(id);
         return;
@@ -676,6 +722,12 @@ void hubAction(int id) {
         int j = id - 500 + 8 * managePage;
         if (j < int(ui.targets.size())) {
             auto k = ui.targets[j];
+            if (hub == 23) {
+                auto next = sources;
+                erase(next.dirs, k);
+                changeSources(move(next), true);
+                return;
+            }
             if (hub == 15) {
                 editCurrent(k);
                 return;
@@ -693,9 +745,17 @@ void hubAction(int id) {
         return;
     }
     switch (id) {
+    case 550:
+    case 551:
+    case 552:
+        setHub(21 + id - 550);
+        break;
+    case 553:
+        pickDirectory(false, true);
+        break;
     case 240:
     case 241:
-        pickProject(id == 241);
+        pickDirectory(id == 241);
         break;
     case 220:
         opt = defaults();
@@ -723,7 +783,7 @@ void hubAction(int id) {
         notice(L"已恢复初始外观、布局参数和交互偏好");
         break;
     case 226:
-        setHub(section(hub));
+        setHub(hub == 23 ? 21 : section(hub));
         break;
     case 221:
         setHub(10);

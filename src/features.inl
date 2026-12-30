@@ -58,6 +58,8 @@ static array<int, OptionCount> defaults() {
 array<int, OptionCount> opt = defaults();
 Keys pins, recent, dockItems;
 set<wstring> hidden, running, duplicates;
+library::Sources sources;
+set<wstring> filtered;
 map<wstring, wstring> executables;
 bool quick = false, aliasDialog = false;
 P quickOffset{};
@@ -110,6 +112,7 @@ void saveShared() {
         notice(L"个人设置保存失败");
 }
 void loadShared() {
+    sources.load();
     auto configured = lines(dataDir / L"project.txt");
     if (!configured.empty())
         projectDir = configured.front();
@@ -228,18 +231,61 @@ void changeStartup() {
     starts = enabled;
 }
 bool excluded(const wstring &k) const {
-    return broken.contains(k) || hidden.contains(k);
+    return broken.contains(k) || hidden.contains(k) || filtered.contains(k);
 }
 set<wstring> excludedKeys() const {
     auto ret = broken;
     ret.insert(hidden.begin(), hidden.end());
+    ret.insert(filtered.begin(), filtered.end());
     return ret;
+}
+void applyFilters() {
+    filtered.clear();
+    // 老版本已经被用户整理、固定或配置过的入口，不因新增的辅助工具规则消失。
+    set<wstring> legacy;
+    for (auto &[k, mask] : cat.rules)
+        if (mask & (library::Help | library::Maintenance | library::SystemTool))
+            legacy.insert(k);
+    for (auto &k : cat.discovered)
+        legacy.erase(k);
+    for (auto &[k, mask] : cat.rules) {
+        if (!cat.apps.contains(k) || !sources.reason(k, cat.apps.at(k), mask))
+            continue;
+        if (legacy.contains(k)) {
+            error_code ec;
+            auto has = [](const Keys &keys, const wstring &key) {
+                return find(keys.begin(), keys.end(), key) != keys.end();
+            };
+            if (pinned(k) || index.aliases.contains(k) || index.commands.contains(k) ||
+                any_of(cat.groups.begin(), cat.groups.end(),
+                       [&](auto &g) { return has(g.second.items, k); }) ||
+                any_of(flows.begin(), flows.end(), [&](auto &flow) { return has(flow, L"A" + k); }) ||
+                fs::exists(glass::custom(cat.apps.at(k)), ec))
+                continue;
+        }
+        filtered.insert(k);
+    }
+}
+bool changeSources(library::Sources next, bool rescan = false) {
+    if (!test && !next.save()) {
+        notice(L"无法保存应用筛选设置");
+        return false;
+    }
+    sources = move(next);
+    applyFilters();
+    refreshVisible();
+    if (rescan) {
+        if (scanning.valid())
+            rescanProject = true;
+        scanAsync(true);
+    }
+    return true;
 }
 bool pinned(const wstring &k) const {
     return find(pins.begin(), pins.end(), k) != pins.end();
 }
 void pin(const wstring &k, bool add) {
-    if (!cat.apps.contains(k) || excluded(k))
+    if (!cat.apps.contains(k) || (add && excluded(k)))
         return;
     if (!add)
         erase(pins, k);
@@ -257,6 +303,16 @@ void pin(const wstring &k, bool add) {
 void conceal(const wstring &k, bool hideItem) {
     if (!cat.apps.contains(k))
         return;
+    if (!hideItem && filtered.contains(k)) {
+        auto next = sources;
+        next.shown.insert(k);
+        if (!changeSources(move(next)))
+            return;
+        if (!hidden.contains(k)) {
+            notice(L"已恢复显示，后续扫描将保留");
+            return;
+        }
+    }
     if (hideItem)
         hidden.insert(k);
     else
@@ -432,7 +488,7 @@ void transfer(bool exporting, bool appearance = false) {
 }
 wstring projectDir;
 bool rescanProject = false;
-void pickProject(bool clear) {
+void pickDirectory(bool clear, bool apps = false) {
     if (test)
         return;
     wstring path;
@@ -441,7 +497,7 @@ void pickProject(bool clear) {
         if (FAILED(
                 CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
             return;
-        dialog->SetTitle(L"选择本地项目目录 · 仅索引名称和路径");
+        dialog->SetTitle(apps ? L"选择应用目录 · 扫描本级和下两级目录" : L"选择本地项目目录 · 仅索引名称和路径");
         dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
         menu = true;
         SetWindowPos(win, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
@@ -456,10 +512,20 @@ void pickProject(bool clear) {
             return;
         path = raw;
         CoTaskMemFree(raw);
-        if (!library::projectRoot(path)) {
+        if (!library::projectRoot(path) || path.find_first_of(L"\t\r\n") != wstring::npos) {
             notice(L"请选择本地磁盘中的普通文件夹");
             return;
         }
+    }
+    if (apps) {
+        auto next = sources;
+        if (any_of(next.dirs.begin(), next.dirs.end(), [&](auto &d) { return lower(d) == lower(path); })) {
+            notice(L"已添加此目录");
+            return;
+        }
+        next.dirs.push_back(path);
+        changeSources(move(next), true);
+        return;
     }
     if (!atomicWrite(dataDir / L"project.txt", path)) {
         notice(L"无法保存项目目录");

@@ -1,6 +1,8 @@
 #pragma once
 #include <future>
 #include <optional>
+#include <propkey.h>
+#pragma comment(lib, "advapi32.lib")
 #pragma warning(push)
 #pragma warning(disable : 4146 4192 4278)
 #import "C:\Program Files\Common Files\System\ado\msado15.dll" rename("EOF", "adoEOF") rename_namespace("LanADO")
@@ -10,6 +12,7 @@
 namespace library {
 struct Result {
     map<wstring, App> fresh;
+    map<wstring, unsigned> rules;
     map<wstring, wstring> executables;
     set<wstring> duplicates;
     Keys recent;
@@ -198,82 +201,10 @@ void windowsFiles(Result &out) {
         out.indexed = -1;
     }
 }
+#include "discovery.h"
 Result inspect(const Catalog &cat, bool content = false) {
     Result out;
-    map<wstring, Keys> candidates;
-    set<wstring> seen, manual;
-    for (auto &line : lines(dataDir / L"targets.tsv"))
-        manual.insert(split(line + L"\t!", '\t')[0]);
-    for (auto &[key, a] : cat.apps) {
-        if (a.packaged || PathIsUNCW(a.target.c_str()))
-            continue;
-        if (missing(a.target))
-            out.broken.insert(key);
-        else {
-            auto id = identity(a);
-            if (!id.empty()) {
-                if (!seen.insert(id).second)
-                    out.duplicates.insert(key);
-                out.executables[key] = id.substr(0, id.find(L'\t'));
-            } else if (lower(a.target).ends_with(L".exe"))
-                out.executables[key] = lower(a.target);
-        }
-    }
-    for (int folder : {CSIDL_PROGRAMS, CSIDL_COMMON_PROGRAMS}) {
-        wchar_t root[MAX_PATH] = {};
-        error_code ec;
-        if (FAILED(SHGetFolderPathW(nullptr, folder, nullptr, 0, root)) || PathIsUNCW(root))
-            continue;
-        for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec),
-             end;
-             it != end && !ec; it.increment(ec)) {
-            auto p = it->path();
-            auto ext = lower(p.extension().wstring());
-            auto k = lower(p.stem().wstring());
-            if ((ext != L".lnk" && ext != L".url") || k.empty() || ignore(k) || cat.groups.contains(k) ||
-                k.find(L'|') != wstring::npos || k.find(L'\t') != wstring::npos)
-                continue;
-            if (cat.apps.contains(k) && !out.broken.contains(k))
-                continue;
-            if (!missing(p.wstring()))
-                candidates[k].push_back(p.wstring());
-        }
-    }
-    for (auto &[k, v] : candidates) {
-        if (v.size() != 1)
-            continue;
-        App a{fs::path(v.front()).stem().wstring(), v.front()};
-        auto id = identity(a);
-        auto exe = lower(fs::path(id.substr(0, id.find(L'\t'))).filename().wstring());
-        static const set<wstring> wrappers = {L"cmd.exe",     L"powershell.exe", L"powershell_ise.exe",
-                                              L"control.exe", L"rundll32.exe",   L"msiexec.exe",
-                                              L"wscript.exe", L"explorer.exe"};
-        static const set<wstring> folders = {L"administrative tools", L"system tools", L"accessibility",
-                                             L"windows powershell",   L"accessories",  L"documentation"};
-        if (exe == L"lanpad.exe")
-            continue;
-        if (folders.contains(lower(fs::path(a.target).parent_path().filename().wstring())) ||
-            wrappers.contains(exe) || exe.starts_with(L"unins") || (!id.empty() && !exe.ends_with(L".exe")))
-            continue;
-        if (out.broken.contains(k)) {
-            auto &old = cat.apps.at(k);
-            auto before = fs::path(old.target), after = fs::path(a.target);
-            if (!manual.contains(k) && !id.empty() &&
-                lower(before.filename().wstring()) == lower(after.filename().wstring()) &&
-                lower(before.parent_path().filename().wstring()) ==
-                    lower(after.parent_path().filename().wstring()) &&
-                !fs::exists(before) && !seen.contains(id)) {
-                out.repairs[k] = {old.target, a.target};
-                seen.insert(id);
-            }
-        } else if (id.empty() || seen.insert(id).second)
-            out.fresh[k] = a;
-    }
-    for (auto &[k, a] : out.fresh) {
-        auto id = identity(a);
-        if (!id.empty())
-            out.executables[k] = id.substr(0, id.find(L'\t'));
-    }
+    Discovery{out, cat}.run();
     recentFiles(out);
     documents(out);
     auto configured = lines(dataDir / L"project.txt");

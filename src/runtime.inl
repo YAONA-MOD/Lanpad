@@ -35,6 +35,7 @@ void useMonitor(HMONITOR mon) {
             old.root.push_back(k);
     cat.groups = move(old.groups);
     cat.root = move(old.root);
+    applyFilters();
     committed = {cat.root, cat.groups};
     history.clear();
     auto pinned = output;

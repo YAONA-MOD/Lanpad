@@ -29,6 +29,7 @@ void refreshVisible() {
     wakeUntil = max(wakeUntil, t + .08);
 }
 void checkStartup() {
+    applyFilters();
     for (auto &[k, a] : cat.apps)
         if (!a.packaged && !PathIsUNCW(a.target.c_str()) && missing(a.target))
             broken.insert(k);
@@ -84,22 +85,16 @@ void pollScan() {
     auto oldBroken = move(broken);
     broken = move(out.broken);
     int added = 0, fixed = 0;
-    wstring body;
-    for (auto &s : lines(dataDir / L"added.tsv"))
-        body += s + L"\n";
-    for (auto &[k, a] : out.fresh)
-        if (!cat.apps.contains(k) && !cat.groups.contains(k))
-            body += k + L"\t" + a.name + L"\tS\t" + a.target + L"\n";
-    bool ok = out.fresh.empty() || atomicWrite(dataDir / L"added.tsv", body);
-    if (ok)
-        for (auto &[k, a] : out.fresh) {
-            if (cat.apps.contains(k) || cat.groups.contains(k))
-                continue;
-            cat.apps.emplace(k, a);
-            cat.root.push_back(k);
-            committed.root.push_back(k);
+    auto oldFiltered = filtered;
+    auto first = cat.discovered.size();
+    bool ok = cat.mergeDiscovery(out.fresh, out.rules);
+    applyFilters();
+    for (size_t i = first; i < cat.discovered.size(); i++) {
+        auto &k = cat.discovered[i];
+        committed.root.push_back(k);
+        if (!excluded(k))
             added++;
-        }
+    }
     for (auto &[k, pair] : out.repairs) {
         if (cat.apps.at(k).target != pair.first) {
             broken.erase(k);
@@ -112,12 +107,10 @@ void pollScan() {
             r.icons.erase(cat.name(k));
         }
     }
-    if (added || broken != oldBroken)
+    if (added || fixed || broken != oldBroken || oldFiltered != filtered || quick || !query.empty())
         refreshVisible();
     if (reportScan && visible)
         notice(!ok ? L"无法保存新增应用" : L"新增 " + to_wstring(added) + L" · 修复 " + to_wstring(fixed));
-    if (quick || !query.empty())
-        refreshVisible();
     rebuildDock();
     updateRunning();
     reportScan = false;

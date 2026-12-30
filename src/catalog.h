@@ -114,6 +114,35 @@ struct Catalog {
     map<wstring, App> apps;
     map<wstring, AppFolder> groups;
     Keys root;
+    // 新扫描结果独立保存。旧清单、各屏排序和用户指定的启动路径始终优先。
+    Keys discovered;
+    map<wstring, unsigned> rules;
+    bool mergeDiscovery(const map<wstring, App> &fresh, const map<wstring, unsigned> &next) {
+        if (fresh.empty() && rules == next)
+            return true;
+        wstring body;
+        auto write = [&](const wstring &k, const App &a) {
+            body += k + L"\t" + a.name + (a.packaged ? L"\tU\t" : L"\tS\t") + a.target + L"\n";
+        };
+        for (auto &k : discovered)
+            write(k, apps.at(k));
+        for (auto &[k, a] : fresh)
+            if (!apps.contains(k) && !groups.contains(k))
+                write(k, a);
+        for (auto &[k, mask] : next)
+            if (mask && (apps.contains(k) || fresh.contains(k)) && !groups.contains(k))
+                body += L"F\t" + k + L"\t" + to_wstring(mask) + L"\n";
+        if (!atomicWrite(dataDir / L"discovered.tsv", body))
+            return false;
+        rules = next;
+        for (auto &[k, a] : fresh)
+            if (!apps.contains(k) && !groups.contains(k)) {
+                apps.emplace(k, a);
+                discovered.push_back(k);
+                root.push_back(k);
+            }
+        return true;
+    }
     wstring name(const wstring &k) const { return groups.contains(k) ? groups.at(k).name : apps.at(k).name; }
     void load(wstring layoutFile = L"order.tsv") {
         for (auto &line : lines(dataDir / L"apps_cache_v1.tsv")) {
@@ -126,6 +155,19 @@ struct Catalog {
             auto a = split(line, '\t');
             if (a.size() == 4)
                 apps[a[0]] = {a[1], a[3], a[2] == L"U"};
+        }
+        Keys original;
+        for (auto &[k, app] : apps)
+            original.push_back(k);
+        for (auto &line : lines(dataDir / L"discovered.tsv")) {
+            auto a = split(line, '\t');
+            if (a.size() == 3 && a[0] == L"F" && apps.contains(a[1]))
+                rules[a[1]] = wcstoul(a[2].c_str(), nullptr, 10);
+            if (a.size() == 4 && !a[0].empty() && !a[1].empty() && !a[3].empty() &&
+                (a[2] == L"S" || a[2] == L"U") && !apps.contains(a[0])) {
+                apps[a[0]] = {a[1], a[3], a[2] == L"U"};
+                discovered.push_back(a[0]);
+            }
         }
         for (auto &line : lines(dataDir / L"targets.tsv")) {
             auto a = split(line, '\t');
@@ -172,7 +214,10 @@ struct Catalog {
             } else if (a[0] == L"A" && apps.contains(a[1]) && used.insert(a[1]).second)
                 root.push_back(a[1]);
         }
-        for (auto &[k, a] : apps)
+        for (auto &k : original)
+            if (!used.contains(k))
+                root.push_back(k);
+        for (auto &k : discovered)
             if (!used.contains(k))
                 root.push_back(k);
     }
