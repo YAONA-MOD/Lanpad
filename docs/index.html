@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#b7d8ff">
+  <meta name="description" content="岚 · Lanpad 是一款免费开源的 Windows 原生启动台。使用拼音搜索应用和工程，整理文件夹，在动态 Dock 切换窗口。">
+  <meta property="og:title" content="岚 · 启动台 | Lanpad">
+  <meta property="og:description" content="在 Windows 上搜索、整理、启动应用。免费下载最新版本。">
+  <meta property="og:image" content="https://yaona-mod.github.io/Lanpad/assets/preview.webp">
+  <title>岚 · 启动台 — Lanpad for Windows</title>
+  <link rel="icon" href="./assets/lan.ico">
+  <link rel="preload" href="./assets/lan.webp" as="image">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./site.js" defer></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.61c.58.11.8-.25.8-.56v-2.17c-3.25.7-3.93-1.38-3.93-1.38-.53-1.35-1.29-1.71-1.29-1.71-1.05-.72.09-.71.09-.71 1.16.09 1.77 1.2 1.77 1.2 1.03 1.78 2.71 1.27 3.38.97.1-.75.41-1.26.74-1.55-2.6-.29-5.32-1.29-5.32-5.78 0-1.27.46-2.32 1.2-3.13-.12-.29-.52-1.48.12-3.09 0 0 .98-.31 3.2 1.19a11.3 11.3 0 0 1 5.83 0c2.21-1.5 3.19-1.19 3.19-1.19.64 1.61.24 2.8.12 3.09.75.81 1.2 1.86 1.2 3.13 0 4.51-2.73 5.48-5.33 5.77.42.37.79 1.08.79 2.18v3.18c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+ <symbol id="win" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M1 1h10.4v10.4H1zm11.6 0H23v10.4H12.6zM1 12.6h10.4V23H1zm11.6 0H23V23H12.6z"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path fill="currentColor" d="M10 8.8 15 12l-5 3.2z"/></symbol>
+ <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.3"/><path d="M16 16l5 5"/></symbol>
+ <symbol id="controls" viewBox="0 0 24 24"><path d="M2 5h3m5 0h12M2 12h12m5 0h3M2 19h5m5 0h10"/><circle cx="7.5" cy="5" r="2.4"/><circle cx="16.5" cy="12" r="2.4"/><circle cx="9.5" cy="19" r="2.4"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<main>
+<section class="sky" id="top">
+  <header>
+    <a class="brand" href="#top"><img width="36" height="36" alt="" src="./assets/lan.ico">Lanpad</a>
+    <nav id="nav"><a href="#features">功能亮点</a><a href="#install">安装指南</a><a href="#faq">常见问题</a></nav>
+    <div class="right"><a class="git" href="https://github.com/YAONA-MOD/Lanpad" target="_blank" rel="noopener"><svg><use href="#github"/></svg>GitHub <svg class="external"><use href="#external"/></svg></a>
+    <button id="menu" aria-label="导航菜单" aria-expanded="false" aria-controls="nav"><svg><path d="M3 8h18M3 16h18"/></svg></button></div>
+  </header>
+  <div class="intro">
+    <a class="version" href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener"><i></i><span data-version>v4.3.0</span> 现已发布 <svg><use href="#arrow"/></svg></a>
+    <h1>岚<span>·</span>启动台</h1>
+    <p>轻盈的 Windows 原生启动台，<br class="mobile">让应用和文件触手可及。</p>
+    <div class="actions">
+      <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载 Windows 版</a>
+      <button class="watch pill"><svg><use href="#play"/></svg>观看演示</button>
+    </div>
+    <div class="meta">Windows x64 <b>·</b> <span data-size>1.77 MiB</span> <b>·</b> 免费开源</div>
+  </div>
+  <div class="stage" aria-label="启动台交互预览">
+    <div class="bar">
+      <label class="field"><svg><use href="#search"/></svg><input type="search" id="query" placeholder="搜索应用" aria-label="在示例应用中搜索" maxlength="48" autocomplete="off" spellcheck="false"></label>
+      <button class="tune" aria-label="预览主题" aria-expanded="false" aria-controls="palette"><svg><use href="#controls"/></svg></button>
+      <div id="palette" hidden><strong>预览主题</strong><div></div></div>
+    </div>
+    <div id="grid" aria-live="polite"></div>
+    <div id="pager" aria-label="切换预览页"></div>
+    <div class="hint" role="status"></div>
+    <noscript><img src="./assets/preview.webp" alt="岚启动台的应用网格和动态 Dock"></noscript>
+  </div>
+</section>
+<section class="section features" id="features">
+  <div class="copy">
+    <h2>从找到，到打开。</h2>
+    <div class="picks" role="group" aria-label="查看功能截图">
+      <button data-image="search" aria-pressed="true"><strong>拼音和快捷搜索</strong><span>按 Ctrl + Alt + K，输入应用名、拼音首字母或工程类型。选中文件后按 F3 预览。</span></button>
+      <button data-image="side" aria-pressed="false"><strong>动态 Dock</strong><span>在底部或两侧停靠，悬停预览窗口，一键切换。打开全屏应用时自动收起。</span></button>
+      <button data-image="appearance" aria-pressed="false"><strong>六套玻璃主题</strong><span>从晨曦到曜石，自由调节透光度、模糊和折射。也可以跟随壁纸取色。</span></button>
+    </div>
+  </div>
+  <button class="shot" aria-label="放大查看功能截图"><img id="featureImage" src="./assets/search.webp" width="1280" height="800" loading="lazy" alt="拼音和快捷搜索"><svg><use href="#external"/></svg></button>
+</section>
+<section class="install" id="install"><div class="section">
+  <div class="downloadPanel">
+    <h2>安装岚启动台</h2>
+    <p><span data-version>v4.3.0</span>　Windows x64　<span data-size>1.77 MiB</span></p>
+    <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载最新安装包</a>
+    <p class="verify"><a href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a></p>
+  </div>
+  <ol>
+    <li><strong>下载安装程序</strong><p>下载 EXE 文件。升级前，请从系统托盘退出正在运行的岚。</p></li>
+    <li><strong>打开文件，确认安装</strong><p>安装到当前用户目录，自动创建开始菜单快捷方式。安装包暂无 Windows 数字签名，请核对发布来源和校验值。</p></li>
+    <li><strong>随时唤起</strong><p>按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>J</kbd> 展开或收起启动台。按 <kbd>Esc</kbd> 返回。</p></li>
+  </ol>
+</div></section>
+<section class="section faq" id="faq">
+  <h2>常见问题</h2>
+  <details><summary>需要注册账号或付费吗？</summary><p>无需注册，下载后即可使用。岚采用 MIT 许可证开放源代码，可在 <a href="https://github.com/YAONA-MOD/Lanpad">GitHub 仓库</a>查看、修改和构建。</p></details>
+  <details><summary>安装后怎么找到我的应用？</summary><p>首次运行会扫描 Windows 开始菜单，图标在后台生成。按 Ctrl + Alt + J 唤起，直接键入名称即可搜索。快捷键可在设置里修改。</p></details>
+  <details><summary>怎样更新到新版本？</summary><p>先从托盘退出，再下载并运行最新安装包。安装版会保留同一安装目录中的数据。便携版的布局不会自动迁移，请先在「设置 → 数据」中导出布局。</p></details>
+  <details><summary>搜索会上传我的文件吗？</summary><p>应用索引和搜索在本机完成。正文搜索默认关闭，启用后只读取所选项目目录中支持的文本内容。</p></details>
+  <details><summary>如果下载没有开始怎么办？</summary><p>请在 Windows 电脑上访问 <a href="https://github.com/YAONA-MOD/Lanpad/releases/latest">GitHub 最新正式版</a>，在 Assets 中下载 Lanpad-Setup.exe。浏览器只会下载文件，安装需要你在本机确认。</p></details>
+</section>
+</main>
+<footer><div class="section"><a class="brand" href="#top"><img width="30" height="30" src="./assets/lan.ico" alt="">Lanpad</a><a href="https://github.com/YAONA-MOD/Lanpad/blob/main/LICENSE">MIT License</a><a href="https://github.com/YAONA-MOD/Lanpad/issues">问题反馈 ↗</a><a href="https://github.com/YAONA-MOD/Lanpad">GitHub ↗</a></div></footer>
+<dialog aria-label="岚 · 启动台演示"><button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button><video controls playsinline preload="none" poster="./assets/preview.webp" aria-label="应用网格、文件夹展开、主题切换、动态 Dock 及搜索演示" src="./assets/demo.mp4"></video><img alt="" hidden></dialog>
+</body>
+</html>
