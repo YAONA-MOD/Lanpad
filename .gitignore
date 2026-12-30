@@ -25,6 +25,7 @@
 /tools/*
 !/tools/train_edges.py
 !/tools/package.ps1
+!/tools/brand.cjs
 /third_party/*
 !/third_party/pypinyin-LICENSE.txt
 /docs/*
@@ -35,6 +36,7 @@
 !/docs/assets/
 /docs/assets/*
 !/docs/assets/lan.ico
+!/docs/assets/lan.svg
 !/docs/assets/lan.webp
 !/docs/assets/grid.webp
 !/docs/assets/preview.webp

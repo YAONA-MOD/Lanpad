@@ -106,7 +106,25 @@ struct Renderer {
         return out;
     }
     map<tuple<wstring, int, int, int, int>, ComPtr<IDWriteTextLayout>> labels;
-    Bitmap screen, wall, shadow, folderGlass, glint;
+    Bitmap screen, wall, shadow, folderGlass, glint, brandIcon;
+    // Decode the same HD icon used by Explorer once per graphics device.
+    ID2D1Bitmap1 *brandImage() {
+        if (!brandIcon) {
+            auto icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1),
+                                                      IMAGE_ICON, 256, 256, LR_DEFAULTCOLOR));
+            if (!icon)
+                return nullptr;
+            ComPtr<IWICBitmap> source;
+            HRESULT hr = wic->CreateBitmapFromHICON(icon, &source);
+            DestroyIcon(icon);
+            ComPtr<IWICBitmapSource> converted;
+            if (FAILED(hr) || FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA, source.Get(),
+                                                           &converted)))
+                return nullptr;
+            check(dc->CreateBitmapFromWicBitmap(converted.Get(), nullptr, &brandIcon));
+        }
+        return brandIcon.Get();
+    }
     UINT width = 0, height = 0;
     float W = 1600, H = 1000, unit = 1;
     HWND window = nullptr;

@@ -96,13 +96,10 @@ void keyCap(wstring text, float x, float y, float width, float a) {
 }
 void brand(float x, float y, float size, float a) {
     auto b = centered(x, y, size, size);
-    r.gradient(b, size * .26f, 0x23c7fa, 0x6660f4, .97f * a, .98f * a, true);
-    r.dc->DrawBitmap(r.glint.Get(), b, a * .94f);
-    for (int i = 0; i < 4; i++) {
-        r.roundBox(centered(x + (i % 2 - .5f) * size * .31f, y + (i / 2 - .5f) * size * .31f, size * .233f,
-                            size * .233f),
-                   .07f * size, 0xffffff, (i == 3 ? .68f : .99f) * a);
-    }
+    if (auto icon = r.brandImage())
+        r.dc->DrawBitmap(icon, &b, clamp1(a), D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
+    else
+        r.caption(L"岚", x, y, size, size * .74f, a, 600);
 }
 void focusRect(int id, Box b, float radius, float a) {
     if (ui.keyboard && ui.keyFocus == id)
@@ -127,7 +124,7 @@ void paintList(bool sub) {
             r.icon(cat.apps.at(ui.key), 34, 34, 35, a);
         r.caption(title, 63, 25, width - 82, 16, a, 600, 0xffffff, -1);
         wstring note = group            ? to_wstring(folderView.at(ui.key).size()) + L" 个应用"
-                       : ui.key.empty() ? L"版本 4.3.0"
+                       : ui.key.empty() ? L"版本 4.3.1"
 
                        : cat.apps.at(ui.key).packaged ? L"打包应用"
                                                       : library::category(title);

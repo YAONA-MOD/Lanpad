@@ -1,6 +1,25 @@
 {
     auto opts = u.opt;
     auto appearance = u.themeData();
+    auto logo = u.r.brandImage();
+    expect(logo && logo->GetPixelSize().width == 256 && logo->GetPixelSize().height == 256 &&
+               logo == u.r.brandImage(), "embedded HD brand image cached on the device");
+    for (int px : {16, 20, 24, 32, 48, 64, 128, 256}) {
+        auto icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1),
+                                                  IMAGE_ICON, px, px, LR_DEFAULTCOLOR));
+        ICONINFO info = {};
+        BITMAP image = {};
+        bool valid = icon && GetIconInfo(icon, &info) &&
+                     GetObjectW(info.hbmColor, sizeof(image), &image) && image.bmWidth == px &&
+                     image.bmHeight == px && image.bmBitsPixel == 32;
+        if (info.hbmColor)
+            DeleteObject(info.hbmColor);
+        if (info.hbmMask)
+            DeleteObject(info.hbmMask);
+        if (icon)
+            DestroyIcon(icon);
+        expect(valid, "native application and tray icon sizes");
+    }
     u.reset();
     u.t += 1;
     u.opening.set(1);

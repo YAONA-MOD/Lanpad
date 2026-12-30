@@ -1884,11 +1884,17 @@ struct Pad {
         ni.hWnd = win;
         ni.uID = 1;
         ni.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-        ni.hIcon = LoadIconW(GetModuleHandle(nullptr), MAKEINTRESOURCE(1));
+        if (add) {
+            int side = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
+            ni.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1),
+                                                    IMAGE_ICON, side, side, LR_DEFAULTCOLOR));
+        }
         ni.uCallbackMessage = TrayMsg;
         wcscpy_s(ni.szTip,
                  (hotkey ? L"岚 · 启动台  (" + combination(0) + L")" : wstring(L"岚 · 启动台")).c_str());
         Shell_NotifyIconW(add ? NIM_ADD : NIM_DELETE, &ni);
+        if (ni.hIcon)
+            DestroyIcon(ni.hIcon);
     }
     void ime(LPARAM flags) {
         auto im = ImmGetContext(win);

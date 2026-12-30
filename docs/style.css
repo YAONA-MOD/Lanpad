@@ -13,7 +13,7 @@ header,.section{width:min(1120px,88%);margin:auto}
 header,.brand,nav,.right,.git,.actions,.pill,.version,.field,.bar,.tune,#pager,footer .section{display:flex;align-items:center;justify-content:center}
 header{height:84px;position:relative;justify-content:space-between;z-index:4}
 .brand{font-size:24px;letter-spacing:-1px;font-weight:700;gap:10px}
-.brand img{border-radius:24%;box-shadow:0 3px 7px #2c63e126}
+.brand img{filter:drop-shadow(0 3px 5px #2c63e136)}
 nav{gap:42px;font-size:15px;position:absolute;left:50%;transform:translateX(-50%);font-weight:500}
 nav a:hover,footer a:hover{color:#0552c7}
 .right{gap:14px}
