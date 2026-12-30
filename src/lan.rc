@@ -1,0 +1,26 @@
+#pragma code_page(65001)
+1 ICON "src\\lan.ico"
+1 VERSIONINFO
+FILEVERSION 4,3,0,0
+PRODUCTVERSION 4,3,0,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "080404B0"
+  BEGIN
+   VALUE "FileDescription", "岚 · 启动台"
+   VALUE "FileVersion", "4.3.0"
+   VALUE "ProductName", "Lanpad"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0804, 1200
+ END
+END
+
+101 RCDATA "src\\phonetics.bin"
+
+102 RCDATA "src\\release.pub"

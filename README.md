@@ -1,0 +1,56 @@
+# 岚 · 启动台 / Lanpad
+
+Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D 和 DirectComposition 构建。支持拼音搜索、液态玻璃、文件夹和多窗口 Dock。
+
+[官网](https://yaona-mod.github.io/Lanpad/) · [下载 Windows x64 安装包](https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe) · [发布记录](https://github.com/YAONA-MOD/Lanpad/releases) · [反馈问题](https://github.com/YAONA-MOD/Lanpad/issues)
+
+![岚启动台的示例应用布局](docs/assets/preview.webp)
+
+## 安装
+
+下载最新正式版中的 **Lanpad-Setup.exe**，运行并确认安装。程序安装到当前用户的 `%LOCALAPPDATA%\Programs\Lanpad`，创建开始菜单快捷方式。无需注册。安装器暂无 Authenticode 签名，可用 PowerShell 的 `Get-FileHash .\Lanpad-Setup.exe -Algorithm SHA256` 与发布页校验值比对。
+
+升级前先从系统托盘退出程序。安装器保留原安装目录中的 data。便携版的个人数据不会自动复制，建议先在「设置 → 数据」中导出布局。删除程序前请备份 data，退出托盘后可删除安装目录和开始菜单快捷方式。
+
+| 默认快捷键 | 操作 |
+| --- | --- |
+| Ctrl + Alt + J | 展开或收起启动台 |
+| Ctrl + Alt + K | 打开独立搜索框 |
+| Ctrl + Alt + O | 预览建议分类，确认后应用 |
+| Ctrl + 逗号 | 在启动台中打开设置 |
+| F3 | 在搜索结果中预览文件 |
+| Esc | 返回或收起 |
+
+## 4.3 的日常使用
+
+- **应用和文件夹**　首次启动会在后台扫描开始菜单和生成图标。长按约半秒进入整理，拖入文件夹或 Dock，点「完成」退出。失效项目自动隐藏。
+- **外观与动效**　「外观 → 主题与桌面」提供六套预设。导出 .lantheme 可保存本屏的外观、网格、动效、手势、Dock 和桌面联动。应用排列另行导出。「动效」可调弹性、阻尼和速度。
+- **图标**　「图标 → 图标包与增强」支持本地 PNG 和 ICO 图标包，也可选择本地 2× 增强。单独指定的图标优先，低分辨率源的细节不能保证完全恢复。
+- **动态 Dock**　在「布局」中开启，选择底部或两侧。支持自动隐藏、拖动停靠、悬停预览、窗口切换和最小化。按 Shift 单击可请求再启动应用。每块屏幕单独保存位置，同一时刻显示在一个屏幕上。
+- **搜索与工作流**　试试 ps、ae、bl、@图片、@最近、#AI、>截图。右键应用加入工作流，或在「快捷键 → 搜索与指令」中添加本地工程。用 >工作流1 打开一组。最多三组，每组六项。
+
+## 隐私
+
+应用的设置、布局和图标缓存保存在程序旁的 data 目录。历史记录、Windows 文件索引、分时排序和正文搜索可选。正文搜索默认关闭，开启后可在所选本地项目目录中检索 UTF-8 的 TXT 和 Markdown。每个文件最多读取 64 KiB，单次扫描上限 4 MiB，正文索引仅存于内存。请勿在公开的问题报告中附上真实应用清单、工程路径、配置或未处理的测试输出。
+
+## 从源码构建
+
+在 Windows x64 安装 Visual Studio 2022 的 C++ 桌面开发组件及 Windows SDK，确保含 fxc.exe、rc.exe 和 Windows ADO 类型库。在仓库根目录的 PowerShell 执行
+
+```powershell
+.\build.cmd
+.\Lanpad\Lanpad.exe
+```
+
+编译输出到 Lanpad 目录。重编前请先退出正在运行的实例。程序静态链接 C++ 运行库，无需浏览器运行时。自编译的可执行文件可以直接运行，普通构建不需要发布密钥。
+
+- src/main.cpp 负责窗口与交互，src/liquid.hlsl 和 src/render.h 负责材质与绘制。src/find.h、src/project.inl 及 src/flows.inl 负责搜索和工作流。
+- src/edge_weights.h 是随源码提供的模型参数。可选的 tools/train_edges.py 使用 Python 和 NumPy 在合成轮廓上训练，不需要用户图片。
+- package.cmd 供维护者生成安装器和离线升级包，依赖 PowerShell 7 和与 src/release.pub 对应的本机 CNG 签名密钥。仓库仅含验证公钥。独立分支若要发行自己的更新，请在隔离的项目副本中使用自己的密钥对和公钥，重新编译。
+- --verify、--demo 和窗口压力测试使用开发时的特定布局数据。仓库未附带个人测试数据，请勿在空白配置上运行这些测试。官网演示使用专门构造的示例布局。
+- docs 是官网静态文件，可用 `python -m http.server 8080 --directory docs` 预览。每个正式发布版本请附加同名 Lanpad-Setup.exe 和 SHA256SUMS.txt。官网使用 GitHub Releases 最新正式版链接。
+
+## 授权
+
+项目原创代码采用 [MIT](LICENSE) 许可证。第三方数据及演示素材见 [使用说明](THIRD_PARTY.md)。
+

@@ -1,0 +1,152 @@
+// 主屏沿用已有配置。副屏只覆盖外观和排序，新应用、路径、图标数据共享。
+wstring profile;
+wstring layoutFile() const {
+    return profile + L"order.tsv";
+}
+wstring previousFile() const {
+    return profile + L"order.previous.tsv";
+}
+wstring prefFile() const {
+    return profile + L"prefs.txt";
+}
+static wstring screenId(const MONITORINFOEXW &mi) {
+    if (mi.dwFlags & MONITORINFOF_PRIMARY)
+        return {};
+    wstring id = mi.szDevice;
+    erase_if(id, [](wchar_t c) { return !iswalnum(c); });
+    return L"screen-" + id + L"-";
+}
+void useMonitor(HMONITOR mon) {
+    MONITORINFOEXW mi = {};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi))
+        return;
+    auto id = screenId(mi);
+    if (profile == id)
+        return;
+    profile = id;
+    auto file = layoutFile();
+    if (lines(dataDir / file).empty() && lines(dataDir / previousFile()).empty())
+        file = L"order.tsv";
+    Catalog old;
+    old.load(file);
+    for (auto &[k, a] : cat.apps)
+        if (!old.apps.contains(k))
+            old.root.push_back(k);
+    cat.groups = move(old.groups);
+    cat.root = move(old.root);
+    committed = {cat.root, cat.groups};
+    history.clear();
+    auto pinned = output;
+    prefs(false);
+    output = pinned;
+    generation++;
+    reset();
+    clearThumb();
+    r = Renderer{};
+}
+void rebuildGraphics(bool fallback = false) {
+    auto w = r.width, h = r.height;
+    if (!w || !h)
+        return;
+    generation++;
+    iconPreview.Reset();
+    packPreview.clear();
+    clearThumb();
+    r = Renderer{};
+    r.init(win, w, h, fallback, activeScreen);
+    r.theme = theme;
+    r.wallpaper(wallStyle());
+    if (ui.editingIcon())
+        iconPreview = r.upload(design);
+    if (ui.settings() && hub == 18)
+        inspectPack();
+    needsLayer = true;
+    r.blurReady = false;
+}
+static bool deviceError(HRESULT hr) {
+    return hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
+           hr == DXGI_ERROR_DEVICE_HUNG || hr == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+}
+void draw() {
+    try {
+        drawFrame();
+    } catch (HRESULT e) {
+        if (!deviceError(e))
+            throw;
+        try {
+            rebuildGraphics();
+            drawFrame();
+        } catch (HRESULT) {
+            rebuildGraphics(true);
+            drawFrame();
+        }
+    }
+}
+void idleSoon() {
+    if (!win || test)
+        return;
+    KillTimer(win, 67);
+    if (!opt[Energy]) {
+        KillTimer(win, 66);
+        return;
+    }
+    SetTimer(win, 66, 60000, nullptr);
+}
+void standby() {
+    if (visible || desktopBar || test || !r.dc || !opt[Energy])
+        return;
+    if (preparing.valid() || !ready.empty() || glass::busy) {
+        idleSoon();
+        return;
+    }
+    r.trim();
+    ComPtr<IDXGIDevice3> dx;
+    if (SUCCEEDED(r.gpu.As(&dx)))
+        dx->Trim();
+    // 短时休眠保留设备，避免重复加载驱动。低内存时立即转为深度空闲。
+    MEMORYSTATUSEX status = {sizeof(status)};
+    if (GlobalMemoryStatusEx(&status) && status.dwMemoryLoad > 92) {
+        deepIdle();
+        return;
+    }
+    SetTimer(win, 67, 540000, nullptr);
+}
+ComPtr<ID3D11Device> parked;
+void deepIdle() {
+    if (visible || desktopBar || test || !r.dc)
+        return;
+    if (preparing.valid() || !ready.empty() || glass::busy) {
+        idleSoon();
+        return;
+    }
+    generation++;
+    sourceArt = {};
+    design.clear();
+    iconPreview.Reset();
+    MEMORYSTATUSEX mem = {sizeof(mem)};
+    if (!r.software && GlobalMemoryStatusEx(&mem) && mem.dwMemoryLoad < 88)
+        parked = r.gpu;
+    clearThumb();
+    packPreview.clear();
+    r.dc->SetTarget(nullptr);
+    r.resizeDC->SetTarget(nullptr);
+    auto ctx = r.liquid.ctx;
+    ctx->ClearState();
+    ctx->Flush();
+    r = Renderer{};
+    ctx->ClearState();
+    ctx->Flush();
+    ctx.Reset();
+    if (parked) {
+        ComPtr<IDXGIDevice3> dx;
+        if (SUCCEEDED(parked.As(&dx)))
+            dx->Trim();
+    }
+    index.terms.clear();
+    CoFreeUnusedLibrariesEx(0, 0);
+    HEAP_OPTIMIZE_RESOURCES_INFORMATION heapOptions = {HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, 0};
+    HeapSetInformation(nullptr, HeapOptimizeResources, &heapOptions, sizeof(heapOptions));
+    // 十分钟未使用时，把可回收的驻留页交还系统；保留设备句柄以便再次唤起。
+    EmptyWorkingSet(GetCurrentProcess());
+}
