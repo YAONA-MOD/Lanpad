@@ -122,7 +122,7 @@ picks.forEach(btn=>btn.onclick=()=>{
   shot.alt=btn.querySelector('strong').textContent;
   if(!reduced.matches)shot.animate([{opacity:.55,transform:'scale(1.025)'},{opacity:1,transform:'none'}],{duration:310,easing:'ease-out'});
 });
-// The HTML link still follows the latest stable release if the metadata request fails.
+// On a self-hosted build the local installer works even if GitHub cannot be reached.
 async function releaseInfo(){
   try {
     const res=await fetch('https://api.github.com/repos/YAONA-MOD/Lanpad/releases/latest',{signal:AbortSignal.timeout(5500),credentials:'omit'});
@@ -130,11 +130,18 @@ async function releaseInfo(){
     const data=await res.json();
     if(data.draft||data.prerelease||!/^v?\d+\.\d+\.\d+$/.test(data.tag_name))return;
     const version=data.tag_name.replace(/^v/,'');
+    const local=document.body.dataset.localRelease;
+    if(local){
+      const a=version.split('.').map(Number), b=local.split('.').map(Number);
+      const difference=a.findIndex((part,i)=>part!==b[i]);
+      if(difference===-1||a[difference]<b[difference])return;
+    }
     const asset=data.assets.find(x=>x.name==='Lanpad-Setup.exe') || data.assets.find(x=>x.name==='Lanpad-Setup-'+version+'.exe');
     if(!asset||asset.state!=='uploaded'||!asset.size)return;
     all('[data-version]').forEach(node=>node.textContent='v'+version);
     all('[data-size]').forEach(node=>node.textContent=(asset.size/1048576).toFixed(2)+' MiB');
-    all('.download').forEach(a=>a.href='https://github.com/YAONA-MOD/Lanpad/releases/latest/download/'+asset.name);
+    all('.download').forEach(a=>a.href='https://github.com/YAONA-MOD/Lanpad/releases/download/'+data.tag_name+'/'+asset.name);
+    if(local) $('.verify').innerHTML='<a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/'+data.tag_name+'" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a>';
   }catch{ /* Retain the bundled version details and stable release URL when offline. */ }
 }
 releaseInfo();

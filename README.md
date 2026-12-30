@@ -2,7 +2,7 @@
 
 Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D 和 DirectComposition 构建。支持拼音搜索、液态玻璃、文件夹和多窗口 Dock。
 
-[官网](https://yaona-mod.github.io/Lanpad/) · [下载 Windows x64 安装包](https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe) · [发布记录](https://github.com/YAONA-MOD/Lanpad/releases) · [反馈问题](https://github.com/YAONA-MOD/Lanpad/issues)
+[官网](https://lanpad.yhclai.cn/) · [GitHub Pages 镜像](https://yaona-mod.github.io/Lanpad/) · [下载 Windows x64 安装包](https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe) · [发布记录](https://github.com/YAONA-MOD/Lanpad/releases) · [反馈问题](https://github.com/YAONA-MOD/Lanpad/issues)
 
 ![岚启动台的示例应用布局](docs/assets/preview.webp)
 
@@ -49,7 +49,12 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 - [应用图标](docs/assets/lan.svg) 以山峰、流云和月亮为图案。Windows 的 17 档图标已随源码提供。若要重新生成，在仓库根目录执行 `npm install --no-save --no-package-lock @resvg/resvg-js@2.6.2` 和 `node tools/brand.cjs`。普通编译无需 Node.js。
 - package.cmd 供维护者生成安装器和离线升级包，依赖 PowerShell 7 和与 src/release.pub 对应的本机 CNG 签名密钥。仓库仅含验证公钥。独立分支若要发行自己的更新，请在隔离的项目副本中使用自己的密钥对和公钥，重新编译。
 - --verify、--demo 和窗口压力测试使用开发时的特定布局数据。仓库未附带个人测试数据，请勿在空白配置上运行这些测试。官网演示使用专门构造的示例布局。
-- docs 是官网静态文件，可用 `python -m http.server 8080 --directory docs` 预览。每个正式发布版本请附加同名 Lanpad-Setup.exe 和 SHA256SUMS.txt。官网使用 GitHub Releases 最新正式版链接。
+
+## 官网部署
+
+- `docs` 是静态官网，可用 `python -m http.server 8080 --directory docs` 预览。GitHub Pages 镜像直接链接 GitHub Releases。
+- 自托管站点请准备与页面版本一致的 `dist/Lanpad-Setup-版本号.exe`，并从相应正式版下载 SHA256SUMS.txt。运行 `python tools/website.py SHA256SUMS.txt` 校验安装包，生成 `dist/Lanpad-Website.zip`。将压缩包内容部署到站点根目录即可，无需服务器运行 Python。
+- 官网优先提供同版本的本地安装包。若检测到更新的 GitHub 正式版，首页按钮会切换到该版的下载链接。每次更新自托管安装包，需重新生成并部署压缩包。访问 [本地下载页](https://lanpad.yhclai.cn/download/) 可直接获取服务器上的版本。
 
 ## 授权
 
