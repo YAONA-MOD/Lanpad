@@ -31,6 +31,15 @@ if($Executable){
     $writer.Write($sig)
     [IO.Directory]::CreateDirectory((Join-Path $root "dist"))|Out-Null
     [IO.File]::WriteAllBytes((Join-Path $root "dist\Lanpad.lpu"),$ms.ToArray())
+    # The online feed has its own signed header. Notes are UTF-8, one line per bullet.
+    $package=$ms.ToArray()
+    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($package)).ToLowerInvariant()
+    $notes=@(Get-Content -LiteralPath (Join-Path $root "tools\release-notes.txt") -Encoding utf8 | Where-Object { $_.Trim() })
+    if($notes.Count -lt 1 -or $notes.Count -gt 3 -or ($notes | Where-Object {$_.Length -gt 29 -or $_.Contains([char]9)})){throw 'Expected 1-3 short release notes'}
+    $feed=@('LANFEED1',"$version","$($package.Length)",$hash)+$notes
+    $body=[Text.Encoding]::UTF8.GetBytes(($feed -join [char]10))
+    $signature=$ecdsa.SignData($body,[Security.Cryptography.HashAlgorithmName]::SHA256)
+    [IO.File]::WriteAllBytes((Join-Path $root "dist\stable.bin"),[byte[]]($body+$signature))
     $writer.Dispose()
     $ecdsa.Dispose()
 }

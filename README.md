@@ -8,9 +8,9 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 ## 安装
 
-下载最新正式版中的 **Lanpad-Setup.exe**，运行并确认安装。程序安装到当前用户的 `%LOCALAPPDATA%\Programs\Lanpad`，创建开始菜单快捷方式。无需注册。安装器暂无 Authenticode 签名，可用 PowerShell 的 `Get-FileHash .\Lanpad-Setup.exe -Algorithm SHA256` 与发布页校验值比对。
+下载最新正式版中的 **Lanpad-Setup.exe**，运行并确认安装。点「更改位置」可选安装目录。选择 D:\软件 会自动安装到 D:\软件\Lanpad，选中已有的 Lanpad 文件夹不会重复嵌套。默认位置为 `%LOCALAPPDATA%\Programs\Lanpad`，创建开始菜单快捷方式。无需注册。安装器暂无 Authenticode 签名，可用 PowerShell 的 `Get-FileHash .\Lanpad-Setup.exe -Algorithm SHA256` 与发布页校验值比对。
 
-升级前先从系统托盘退出程序。安装器保留原安装目录中的 data。便携版的个人数据不会自动复制，建议先在「设置 → 数据」中导出布局。删除程序前请备份 data，退出托盘后可删除安装目录和开始菜单快捷方式。
+使用安装器升级前先从系统托盘退出程序。安装器保留原安装目录中的 data。便携版的个人数据不会自动复制，建议先在「设置 → 数据」中导出布局。删除程序前请备份 data，退出托盘后可删除安装目录和开始菜单快捷方式。
 
 | 默认快捷键 | 操作 |
 | --- | --- |
@@ -21,7 +21,13 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 | F3 | 在搜索结果中预览文件 |
 | Esc | 返回或收起 |
 
-## 4.3 的日常使用
+## 软件更新
+
+- 4.3.1 及更早版本请先运行一次新版安装器，选用原来的安装目录。支持离线升级的版本也可将发布页的 `Lanpad.lpu` 放入程序旁的 Updates 目录，退出并重新启动。
+- 从 4.4 起，启动后及运行期间每 6 小时通过 HTTPS 向 lanpad.yhclai.cn 检查更新。可在「设置 → 系统 → 软件更新」关闭自动检查或手动检查。检查不上传本地应用清单、布局或搜索记录。
+- 发现新版后，可推迟 24 小时提醒或跳过此版本。确认更新后自动下载、核验并重启。新版启动失败时尝试恢复上个版本。更新沿用原目录和 data。
+
+## 4.4 的日常使用
 
 - **应用和文件夹**　首次启动会在后台扫描开始菜单和生成图标。长按约半秒进入整理，拖入文件夹或 Dock，点「完成」退出。失效项目自动隐藏。
 - **外观与动效**　「外观 → 主题与桌面」提供六套预设。导出 .lantheme 可保存本屏的外观、网格、动效、手势、Dock 和桌面联动。应用排列另行导出。「动效」可调弹性、阻尼和速度。
@@ -47,13 +53,13 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 - src/main.cpp 负责窗口与交互，src/liquid.hlsl 和 src/render.h 负责材质与绘制。src/find.h、src/project.inl 及 src/flows.inl 负责搜索和工作流。
 - src/edge_weights.h 是随源码提供的模型参数。可选的 tools/train_edges.py 使用 Python 和 NumPy 在合成轮廓上训练，不需要用户图片。
 - [应用图标](docs/assets/lan.svg) 以山峰、流云和月亮为图案。Windows 的 17 档图标已随源码提供。若要重新生成，在仓库根目录执行 `npm install --no-save --no-package-lock @resvg/resvg-js@2.6.2` 和 `node tools/brand.cjs`。普通编译无需 Node.js。
-- package.cmd 供维护者生成安装器和离线升级包，依赖 PowerShell 7 和与 src/release.pub 对应的本机 CNG 签名密钥。仓库仅含验证公钥。独立分支若要发行自己的更新，请在隔离的项目副本中使用自己的密钥对和公钥，重新编译。
+- 发布时同步版本号和 tools/release-notes.txt（1 至 3 行）。package.cmd 生成安装器、Lanpad.lpu 和 stable.bin，依赖 PowerShell 7 和与 src/release.pub 对应的本机 CNG 签名密钥。仓库仅含验证公钥。独立分支若要发行自己的更新，请在隔离的项目副本中使用自己的密钥对和公钥，修改 src/online.h 中的服务器地址并重新编译。
 - --verify、--demo 和窗口压力测试使用开发时的特定布局数据。仓库未附带个人测试数据，请勿在空白配置上运行这些测试。官网演示使用专门构造的示例布局。
 
 ## 官网部署
 
 - `docs` 是静态官网，可用 `python -m http.server 8080 --directory docs` 预览。GitHub Pages 镜像直接链接 GitHub Releases。
-- 自托管站点请准备与页面版本一致的 `dist/Lanpad-Setup-版本号.exe`，并从相应正式版下载 SHA256SUMS.txt。运行 `python tools/website.py SHA256SUMS.txt` 校验安装包，生成 `dist/Lanpad-Website.zip`。将压缩包内容部署到站点根目录即可，无需服务器运行 Python。
+- 自托管站点需备齐上述三个 dist 文件和包含安装器（Lanpad-Setup.exe）、更新包（Lanpad.lpu）的 SHA256SUMS.txt。运行 python tools/website.py SHA256SUMS.txt 验证版本及摘要，生成 dist/Lanpad-Website.zip。先上传 updates/windows-x64 下带版本号的包和官网文件，保留旧包，最后原子替换 stable.bin。服务器无需运行 Python。
 - 官网优先提供同版本的本地安装包。若检测到更新的 GitHub 正式版，首页按钮会切换到该版的下载链接。每次更新自托管安装包，需重新生成并部署压缩包。访问 [本地下载页](https://lanpad.yhclai.cn/download/) 可直接获取服务器上的版本。
 
 ## 授权

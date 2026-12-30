@@ -50,14 +50,14 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   4.3.1", 112, 640, 165, 13, a * .53f, 450);
+    r.caption(L"Lanpad   4.4.0", 112, 640, 165, 13, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
     cross(761, 48, 5, .94f * a);
     static constexpr const wchar_t *extra[] = {
-        L"智能整理预览", L"已隐藏的应用", L"重复与旧版本", L"管理收藏",     L"主题与桌面",
-        L"图标质量",     L"动态 Dock",    L"搜索与指令",   L"图标包与增强", L"创意工作流"};
+        L"智能整理预览", L"已隐藏的应用", L"重复与旧版本", L"管理收藏",   L"主题与桌面", L"图标质量",
+        L"动态 Dock",    L"搜索与指令",   L"图标包与增强", L"创意工作流", L"软件更新"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -289,6 +289,12 @@ void paintSettings() {
         parameter(Energy, 287);
         caption(L"开启后台节能后，长时间收起时会释放绘制资源。", 374);
         caption(L"切换显示器后，布局和外观会分别保存。", 411);
+        group(455, 148);
+        row(540, 494, L"软件更新", hasOffer() ? L"有新版本" : L"版本 " + release::label(release::current));
+        r.line(264, 530, 751, 530, .8f, a * .14f);
+        row(541, 565, L"自动检查更新", updatePrefs.enabled ? L"开启" : L"关闭");
+    } else if (hub == 20) {
+#include "update_view.inl"
     } else if (hub == 9) {
         group(120, 255);
         row(234, 158, L"备份当前布局");
@@ -540,6 +546,10 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
+    if (id >= 540 && id <= 546) {
+        updateAction(id);
+        return;
+    }
     if (id == 285) {
         candidateApp.clear();
         setHub(19);

@@ -32,6 +32,8 @@ struct Grid {
         return {cx + (n % cols - (cols - 1) * .5f) * pitch, cy + (n / cols - (rows - 1) * .5f) * dy};
     }
 };
+#include "online.h"
+#include "apply.h"
 struct Pad {
     HWND win = nullptr;
 #include "features.inl"
@@ -901,6 +903,7 @@ struct Pad {
             paintTile(dragKey, mouse, grid(inFolder()), .97f * (1 - blend), 1.f - .18f * blend, false, true,
                       0);
     }
+#include "updates.inl"
 #include "runtime.inl"
     void drawFrame() {
         if (!dockVisible() || ui.active())
@@ -1861,6 +1864,8 @@ struct Pad {
             ShowWindow(win, SW_SHOW);
         SetForegroundWindow(win);
         SetFocus(win);
+        if (!compact)
+            displayOffer();
         if (!hotkey)
             notice(combination(0) + L" 已被占用，可从托盘打开");
     }
@@ -1887,7 +1892,7 @@ struct Pad {
         if (add) {
             int side = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
             ni.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1),
-                                                    IMAGE_ICON, side, side, LR_DEFAULTCOLOR));
+                                                     IMAGE_ICON, side, side, LR_DEFAULTCOLOR));
         }
         ni.uCallbackMessage = TrayMsg;
         wcscpy_s(ni.szTip,
@@ -1941,6 +1946,7 @@ struct Pad {
             wakeUntil = max(wakeUntil, t + .1);
             return 0;
         case WM_DESTROY:
+            download.cancel = true;
             unmirror();
             tray(false);
             for (int i = 1; i <= 3; i++)
@@ -2042,12 +2048,32 @@ struct Pad {
             show();
             return 0;
         case TrayMsg:
-            if (l == WM_LBUTTONUP)
+            if (l == NIN_BALLOONUSERCLICK) {
+                pendingOffer = false;
+                show();
+                if (!ui.active())
+                    openSettings();
+                if (ui.settings())
+                    setHub(20);
+            } else if (l == WM_LBUTTONUP)
                 show();
             else if (l == WM_RBUTTONUP)
                 openTray();
             return 0;
         case WM_TIMER:
+            if (w == 80) {
+                updateSchedule();
+                return 0;
+            }
+            if (w == 81) {
+                updatePoll();
+                return 0;
+            }
+            if (w == 82) {
+                KillTimer(win, 82);
+                displayOffer();
+                return 0;
+            }
             if (w == 76) {
                 if (visible && !opening.to)
                     return 0;
@@ -2749,6 +2775,7 @@ int verify() {
 #include "verify301.inl"
 #include "verify36.inl"
 #include "verify43.inl"
+#include "verify44.inl"
     auto original = dataDir;
     dataDir = outDir / L"roundtrip";
     fs::create_directories(dataDir);
@@ -2767,6 +2794,35 @@ int run(HINSTANCE instance, wstring args) {
     wchar_t path[32768];
     GetModuleFileNameW(nullptr, path, 32768);
     home = fs::path(path).parent_path();
+    if (args.starts_with(L"--apply "))
+        return release::apply(path, args);
+    bool upgraded = args == L"--updated" || args == L"--updated-tray";
+    bool restored = args == L"--restored" || args == L"--restored-tray";
+    if (upgraded || restored)
+        args = args.ends_with(L"-tray") ? L"--tray" : L"";
+    if (args == L"--verify-feed" || args == L"--probe-update") {
+        release::Transfer state;
+        bool live = args == L"--probe-update";
+        auto dist = home.parent_path() / L"dist";
+        auto manifest =
+            live ? release::fetch(release::channel, 8192, state) : release::read(dist / L"stable.bin");
+        auto info = release::parse(manifest);
+        if (!info.version)
+            return 10;
+        if (info.version != release::current)
+            return 11;
+        auto package = live ? release::fetch(release::package(info.version), info.size, state)
+                            : release::read(dist / L"Lanpad.lpu");
+        if (!release::matches(info, package))
+            return 12;
+        manifest[12] ^= 1;
+        if (release::parse(manifest).version)
+            return 13;
+        package[14] ^= 1;
+        if (release::matches(info, package))
+            return 14;
+        return 0;
+    }
     dataDir = home / L"data";
     fs::create_directories(dataDir);
     auto fixture = home.parent_path() / L"build" / L"qa36" / L"data";
@@ -2866,7 +2922,7 @@ int run(HINSTANCE instance, wstring args) {
         return 0;
     }
     if (args.empty() || args == L"--tray") {
-        if (release::upgrade(path, args == L"--tray"))
+        if (!upgraded && !restored && release::startHelper(path, args == L"--tray", false))
             return 0;
         error_code ec;
         fs::create_directories(home / L"Updates", ec);
@@ -3112,6 +3168,8 @@ int run(HINSTANCE instance, wstring args) {
         DestroyWindow(win);
         return 0;
     }
+    pad.updatePrefs.load();
+    pad.updateToggle.set(float(pad.updatePrefs.enabled));
     pad.scanAsync(false);
     pad.idleSoon();
     SetTimer(win, 60, 180000, nullptr);
@@ -3121,6 +3179,12 @@ int run(HINSTANCE instance, wstring args) {
         pad.warm();
     pad.scheduleBar();
     SetTimer(win, 75, 60000, nullptr);
+    SetTimer(win, 80, 4200, nullptr);
+    if (upgraded) {
+        release::signalReady();
+        if (pad.visible)
+            pad.notice(L"已更新至 " + release::label(release::current));
+    }
     MSG msg = {};
     while (true) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {

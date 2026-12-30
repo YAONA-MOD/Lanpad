@@ -2,7 +2,7 @@
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")
 namespace release {
-constexpr DWORD current = 40301;
+constexpr DWORD current = 40400;
 using Bytes = vector<unsigned char>;
 Bytes read(const fs::path &file) {
     ifstream f(file, ios::binary | ios::ate);
@@ -15,16 +15,16 @@ Bytes read(const fs::path &file) {
     return data;
 }
 // 使用 Windows CNG 验证完整版本头和程序，拒绝未签名、截断及旧版本。
-DWORD verify(const Bytes &data) {
-    if (data.size() < 80 || memcmp(data.data(), "LANPAD01", 8) || data[12] != 'M' || data[13] != 'Z')
-        return 0;
+bool authentic(const Bytes &data) {
+    if (data.size() < 80 || data.size() > 64 * 1024 * 1024)
+        return false;
     auto resource = FindResourceW(nullptr, MAKEINTRESOURCE(102), RT_RCDATA);
     if (!resource)
         return 0;
     auto blob = (PUCHAR)LockResource(LoadResource(nullptr, resource));
     if (!blob)
         return 0;
-    DWORD v = 0;
+    bool ok = false;
     size_t len = data.size() - 64;
     BCRYPT_ALG_HANDLE sha = nullptr, ecdsa = nullptr;
     BCRYPT_KEY_HANDLE key = nullptr;
@@ -36,14 +36,22 @@ DWORD verify(const Bytes &data) {
         BCryptImportKeyPair(ecdsa, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key, blob,
                             SizeofResource(nullptr, resource), 0) >= 0 &&
         BCryptVerifySignature(key, nullptr, digest, 32, ptr + len, 64, 0) >= 0)
-        memcpy(&v, data.data() + 8, sizeof(v));
+        ok = true;
     if (key)
         BCryptDestroyKey(key);
     if (ecdsa)
         BCryptCloseAlgorithmProvider(ecdsa, 0);
     if (sha)
         BCryptCloseAlgorithmProvider(sha, 0);
-    return v;
+    return ok;
+}
+DWORD verify(const Bytes &data) {
+    if (data.size() < 80 || memcmp(data.data(), "LANPAD01", 8) || data[12] != 'M' || data[13] != 'Z' ||
+        !authentic(data))
+        return 0;
+    DWORD version = 0;
+    memcpy(&version, data.data() + 8, sizeof(version));
+    return version;
 }
 bool swapPayload(const fs::path &dir, const Bytes &bytes, DWORD version) {
     if (verify(bytes) <= version)
@@ -59,18 +67,6 @@ bool swapPayload(const fs::path &dir, const Bytes &bytes, DWORD version) {
     if (MoveFileExW(stage.c_str(), exe.c_str(), MOVEFILE_WRITE_THROUGH))
         return true;
     MoveFileExW(backup.c_str(), exe.c_str(), MOVEFILE_WRITE_THROUGH);
-    return false;
-}
-bool upgrade(const fs::path &exe, bool tray) {
-    if (exe.filename() != L"Lanpad.exe")
-        return false;
-    auto file = home / L"Updates" / L"Lanpad.lpu";
-    if (!swapPayload(home, read(file), current))
-        return false;
-    if (INT_PTR(ShellExecuteW(nullptr, L"open", exe.c_str(), tray ? L"--tray" : nullptr, home.c_str(),
-                              SW_SHOWNORMAL)) > 32)
-        return true;
-    MoveFileExW((home / L"Lanpad.previous.exe").c_str(), exe.c_str(), MOVEFILE_REPLACE_EXISTING);
     return false;
 }
 } // namespace release

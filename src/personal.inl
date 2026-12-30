@@ -11,7 +11,8 @@ void loadQuality() {
     }
 }
 int section(int id) const {
-    return id == 18   ? 2
+    return id == 20   ? 8
+           : id == 18 ? 2
            : id == 19 ? 7
            : id < 10  ? id
            : id == 14 ? 1

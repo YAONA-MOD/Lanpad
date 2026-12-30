@@ -20,6 +20,7 @@
 !/src/*.hlsl
 !/src/*.rc
 !/src/lan.ico
+!/src/setup.jpg
 !/src/phonetics.bin
 !/src/release.pub
 /tools/*
@@ -27,6 +28,7 @@
 !/tools/package.ps1
 !/tools/brand.cjs
 !/tools/website.py
+!/tools/release-notes.txt
 /third_party/*
 !/third_party/pypinyin-LICENSE.txt
 /docs/*
