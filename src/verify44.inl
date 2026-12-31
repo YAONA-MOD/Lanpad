@@ -1,4 +1,42 @@
 {
+    auto stream = make_unique<Pad>();
+    stream->test = stream->visible = true;
+    stream->t = 100;
+    stream->driveScan = make_unique<library::DriveScan>();
+    auto &pending = stream->driveScan->pending;
+    for (int i = 0; i < 17; ++i) {
+        auto name = L"Portable" + to_wstring(i);
+        pending.push_back({{name, L"X:\\Portable\\" + name + L".exe"}, false});
+    }
+    pending.push_back({{L"Alias", L"x:\\portable\\PORTABLE0.exe"}, false});
+    pending.push_back({{L"Secondary", L"X:\\Portable\\Secondary.exe"}, true});
+    stream->driveScan->finished = true;
+    stream->swiping = true;
+    stream->pollDrives();
+    expect(stream->cat.root.empty() && pending.size() == 19, "drive queue waits while swiping");
+    stream->swiping = false;
+    stream->pollDrives();
+    expect(stream->results.size() == 8 && pending.size() == 11, "bounded visible drive batch");
+    stream->query = L"portable";
+    stream->selected = 3;
+    stream->pollDrives();
+    expect(stream->selected >= 0 && stream->results.at(stream->selected) == L"portable3",
+           "streaming preserves active search selection");
+    stream->pollDrives();
+    expect(!stream->driveScan && stream->driveAdded == 17 && stream->cat.root.size() == 18 &&
+               stream->visibleRoot.size() == 17 && stream->visibleRoot.front() == L"portable0" &&
+               stream->filtered.contains(L"secondary") && stream->cat.root == stream->committed.root,
+           "drive results append once and filter companions");
+    stream->driveScan = make_unique<library::DriveScan>();
+    stream->driveScan->worker = jthread([](stop_token st) { while (!st.stop_requested()) Sleep(1); });
+    stream->driveScan->pending.push_back({{L"Removed", L"X:\\removed.exe"}, false});
+    stream->driveScan->worker.request_stop();
+    stream->driveScan->finished = true;
+    stream->pollDrives();
+    expect(!stream->cat.apps.contains(L"removed") && stream->driveRequested,
+           "discard old drive queue and preserve restart request on volume change");
+}
+{
     release::Preferences opts;
     expect(opts.enabled && opts.prompt(release::current + 1, 100) && !opts.prompt(release::current, 100),
            "update checks are opt-out and only prompt newer versions");
@@ -10,6 +48,14 @@
            "snooze expiry");
     u.reset();
     u.openSettings();
+    u.setHub(21);
+    u.driveOutcome = L"完成 · 新增 12";
+    shot(L"sources445.png");
+    u.runCommand(568);
+    expect(!u.sources.drives, "disable all-drive discovery");
+    u.runCommand(568);
+    expect(u.sources.drives, "enable all-drive discovery");
+    u.driveOutcome.clear();
     u.setHub(8);
     shot(L"system44.png");
     u.runCommand(540);

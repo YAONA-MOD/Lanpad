@@ -8,7 +8,9 @@ enum Source : unsigned {
     SystemTool = 32,
     Maintenance = 64,
     Help = 128,
-    CustomDir = 256
+    CustomDir = 256,
+    Drive = 512,
+    Companion = 1024
 };
 constexpr unsigned defaults = Store | Builtin | DesktopLink | Game | Registered;
 constexpr const wchar_t *sourceNames[] = {L"商店与打包应用",       L"Windows 常用应用", L"桌面快捷方式",
@@ -24,6 +26,7 @@ bool under(const fs::path &file, const fs::path &base) {
 }
 struct Sources {
     unsigned enabled = defaults;
+    bool drives = true;
     Keys dirs;
     set<wstring> shown;
     void load() {
@@ -34,6 +37,8 @@ struct Sources {
                 continue;
             if (v[0] == L"M")
                 enabled = wcstoul(v[1].c_str(), nullptr, 10) & 255;
+            else if (v[0] == L"Drives")
+                drives = v[1] != L"0";
             else if (v[0] == L"D")
                 dirs.push_back(v[1]);
             else if (v[0] == L"V")
@@ -42,6 +47,7 @@ struct Sources {
     }
     bool save() const {
         wstring s = L"M\t" + to_wstring(enabled) + L"\n";
+        s += drives ? L"Drives\t1\n" : L"Drives\t0\n";
         for (auto &dir : dirs)
             s += L"D\t" + dir + L"\n";
         for (auto &k : shown)
@@ -51,6 +57,14 @@ struct Sources {
     unsigned reason(const wstring &key, const App &a, unsigned mask) const {
         if (shown.contains(key))
             return 0;
+        if (mask & Drive) {
+            if (any_of(dirs.begin(), dirs.end(), [&](auto &d) { return under(a.target, d); }))
+                return 0;
+            if (!drives)
+                return Drive;
+            if (mask & Companion)
+                return Companion;
+        }
         if ((mask & CustomDir) &&
             none_of(dirs.begin(), dirs.end(), [&](auto &d) { return under(a.target, d); }))
             return CustomDir;
@@ -329,7 +343,7 @@ struct Discovery {
                 continue;
             }
             unsigned src =
-                cat.rules.contains(key) ? cat.rules.at(key) & (DesktopLink | Registered | CustomDir) : 0;
+                cat.rules.contains(key) ? cat.rules.at(key) & (DesktopLink | Registered | CustomDir | Drive | Companion) : 0;
             auto e = describe(a, src);
             if (e.id.empty())
                 e.mask |= Maintenance;

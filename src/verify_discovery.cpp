@@ -19,6 +19,62 @@ void shortcut(const fs::path &file, const fs::path &exe, const wchar_t *args = L
               SUCCEEDED(link.As(&persist)) && SUCCEEDED(persist->Save(file.c_str(), TRUE)),
           "create test link");
 }
+void verifyVolumes() {
+    using namespace library;
+    auto disk = dataDir / L"drive", deep = disk / L"软件" / L"a" / L"b" / L"c" / L"Portable";
+    fs::create_directories(deep);
+    wchar_t system[MAX_PATH]{};
+    GetSystemDirectoryW(system, MAX_PATH);
+    fs::path gui = fs::path(system) / L"notepad.exe";
+    if (!fs::exists(gui))
+        gui = fs::path(system) / L"charmap.exe";
+    auto real = deep / L"Portable.exe", duplicate = deep.parent_path() / L"Already.exe";
+    fs::copy_file(gui, real);
+    fs::copy_file(gui, duplicate);
+    fs::copy_file(gui, disk / L"setup.exe");
+    fs::create_directory(disk / L"node_modules");
+    fs::copy_file(gui, disk / L"node_modules" / L"should-skip.exe");
+    fs::copy_file(fs::path(system) / L"cmd.exe", disk / L"Console.exe");
+    atomicWrite(disk / L"invalid.exe", L"not a program");
+    check(volumes::guiExecutable(real) && !volumes::guiExecutable(disk / L"Console.exe") &&
+              !volumes::guiExecutable(disk / L"invalid.exe"),
+          "PE GUI validation");
+    auto link = disk / L"loop";
+    error_code ec;
+    fs::create_directory_symlink(disk, link, ec);
+    vector<DriveScan::Candidate> batch;
+    DriveScan task;
+    task.start({lower(duplicate.wstring())}, {disk});
+    for (int i = 0; i < 500 && !task.take(batch, 8); i++)
+        Sleep(10);
+    check(task.finished && !task.failed && batch.size() == 1 && batch.front().app.target == real.wstring(),
+          "deep portable, skip invalid, helper, console, loop, duplicate and cache");
+    if (!ec)
+        fs::remove(link);
+    Sources options;
+    check(!options.reason(L"exe", batch.front().app, Drive), "enabled by default");
+    options.drives = false;
+    check(options.save(), "save drive setting");
+    Sources again;
+    again.load();
+    check(!again.drives && again.reason(L"exe", batch.front().app, Drive) == Drive, "reload drive setting");
+    again.drives = true;
+    check(again.reason(L"exe", batch.front().app, Drive | Companion) == Companion, "recoverable companion");
+    again.shown.insert(L"exe");
+    check(!again.reason(L"exe", batch.front().app, Drive | Companion), "manual restore");
+    stop_source cancel;
+    cancel.request_stop();
+    auto stopped = volumes::walk({disk}, {}, cancel.get_token(), [](App, bool) {}, [](auto) {});
+    check(!stopped.folders, "cancel traversal");
+    DriveScan blocked;
+    for (int i = 0; i < 64; i++)
+        blocked.pending.push_back({});
+    blocked.start({}, {disk});
+    Sleep(40);
+    blocked.worker.request_stop();
+    blocked.worker.join();
+    check(blocked.finished && blocked.pending.size() == 64, "cancel producer under backpressure");
+}
 void verifyDiscovery() {
     using namespace library;
     auto a = dataDir / L"One", b = dataDir / L"Two";
@@ -127,6 +183,7 @@ int wmain(int argc, wchar_t **argv) {
     int rc = 0;
     try {
         verifyDiscovery();
+        verifyVolumes();
         cout << "Discovery tests passed\n";
     } catch (const exception &e) {
         cerr << e.what() << "\n";

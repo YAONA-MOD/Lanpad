@@ -242,7 +242,7 @@ bool alternative(const App &a) {
     return fs::exists(custom(a), ec) || (slot && fs::exists(setPath(a, slot), ec)) ||
            (automaticAI && fs::exists(upscalePath(a), ec));
 }
-int refresh(const Catalog &cat, bool force) {
+int refresh(const Catalog &cat, bool force, const set<wstring> &skip = {}, const set<wstring> &only = {}) {
     error_code ec;
     auto base = dataDir / L"Glass";
     fs::create_directories(base, ec);
@@ -255,6 +255,8 @@ int refresh(const Catalog &cat, bool force) {
     }
     int count = 0;
     for (auto &[k, a] : cat.apps) {
+        if (skip.contains(k) || (!only.empty() && !only.contains(k)))
+            continue;
         if (!a.packaged && (PathIsUNCW(a.target.c_str()) || missing(a.target))) {
             report.erase(k);
             continue;
@@ -274,7 +276,7 @@ int refresh(const Catalog &cat, bool force) {
         auto family = product(a.name);
         if (!problem.empty() && !family.empty()) {
             for (auto &[id, sibling] : cat.apps) {
-                if (id == k || product(sibling.name) != family)
+                if (id == k || skip.contains(id) || product(sibling.name) != family)
                     continue;
                 auto alt = extractArt(sibling);
                 if (alt.extent() >= 144 && quality(alt).empty()) {
@@ -311,26 +313,27 @@ int refresh(const Catalog &cat, bool force) {
     for (auto &[id, msg] : report)
         if (cat.apps.contains(id))
             summary += id + L"\t" + msg + L"\n";
-    if (atomicWrite(base / L"quality.tsv", summary) && upgrade)
+    if (atomicWrite(base / L"quality.tsv", summary) && upgrade && only.empty())
         atomicWrite(base / L"v5.ready", L"5");
     return count;
 }
 constexpr UINT Done = WM_APP + 23;
 atomic<bool> busy = false;
-void asyncRefresh(HWND win, const Catalog &cat, bool force = false) {
+void asyncRefresh(HWND win, const Catalog &cat, bool force = false, const set<wstring> &skip = {},
+                  const set<wstring> &only = {}) {
     if (busy.exchange(true))
         return;
-    thread([win, copy = cat, force] {
+    thread([win, copy = cat, force, skip, only] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         int n = 0;
         try {
-            n = refresh(copy, force);
+            n = refresh(copy, force, skip, only);
         } catch (...) {
         }
         CoUninitialize();
         busy = false;
-        PostMessageW(win, Done, n, force);
+        PostMessageW(win, Done, n, only.empty() ? LPARAM(force) : 2);
     }).detach();
 }
 } // namespace glass

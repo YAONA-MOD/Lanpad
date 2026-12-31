@@ -1,5 +1,9 @@
 #pragma once
 #include <future>
+#include <thread>
+#include <deque>
+#include <mutex>
+#include <condition_variable>
 #include <optional>
 #include <propkey.h>
 #pragma comment(lib, "advapi32.lib")
@@ -202,6 +206,7 @@ void windowsFiles(Result &out) {
     }
 }
 #include "discovery.h"
+#include "volumes.h"
 Result inspect(const Catalog &cat, bool content = false) {
     Result out;
     Discovery{out, cat}.run();

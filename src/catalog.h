@@ -117,9 +117,7 @@ struct Catalog {
     // 新扫描结果独立保存。旧清单、各屏排序和用户指定的启动路径始终优先。
     Keys discovered;
     map<wstring, unsigned> rules;
-    bool mergeDiscovery(const map<wstring, App> &fresh, const map<wstring, unsigned> &next) {
-        if (fresh.empty() && rules == next)
-            return true;
+    bool writeDiscovery(const map<wstring, App> &fresh, const map<wstring, unsigned> &next) const {
         wstring body;
         auto write = [&](const wstring &k, const App &a) {
             body += k + L"\t" + a.name + (a.packaged ? L"\tU\t" : L"\tS\t") + a.target + L"\n";
@@ -132,7 +130,12 @@ struct Catalog {
         for (auto &[k, mask] : next)
             if (mask && (apps.contains(k) || fresh.contains(k)) && !groups.contains(k))
                 body += L"F\t" + k + L"\t" + to_wstring(mask) + L"\n";
-        if (!atomicWrite(dataDir / L"discovered.tsv", body))
+        return atomicWrite(dataDir / L"discovered.tsv", body);
+    }
+    bool mergeDiscovery(const map<wstring, App> &fresh, const map<wstring, unsigned> &next) {
+        if (fresh.empty() && rules == next)
+            return true;
+        if (!writeDiscovery(fresh, next))
             return false;
         rules = next;
         for (auto &[k, a] : fresh)

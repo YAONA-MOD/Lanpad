@@ -50,15 +50,15 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   4.4.4", 112, 640, 165, 13, a * .53f, 450);
+    r.caption(L"Lanpad   4.4.5", 112, 640, 165, 13, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
     cross(761, 48, 5, .94f * a);
     static constexpr const wchar_t *extra[] = {
-        L"智能整理预览", L"已隐藏的应用", L"重复与旧版本", L"管理收藏",   L"主题与桌面", L"图标质量",
-        L"动态 Dock", L"搜索与指令", L"图标包与增强", L"创意工作流", L"软件更新",
-        L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录"};
+        L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",      L"主题与桌面",
+        L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",  L"创意工作流",
+        L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -267,19 +267,23 @@ void paintSettings() {
                 return !hidden.contains(k) && !broken.contains(k);
             })));
         row(222, 399, L"手动隐藏的应用", to_wstring(hidden.size()));
-        row(3, 452, L"检查应用与修复路径");
+        row(3, 452, L"检查应用与修复路径", driveProgress());
         row(224, 505, L"重复与旧版本");
         row(221, 558, L"智能整理预览");
         row(9, 611, L"撤销整理", L"Ctrl + Z");
     } else if (hub == 21) {
-        caption(L"选择默认显示的应用。手动隐藏和单独恢复的项目优先。", 117);
-        group(144, 399);
-        for (int i = 0; i < int(size(library::sourceNames)); ++i) {
-            float y = 172 + 49.f * i;
-            bool on = (sources.enabled & (1u << i)) != 0;
-            if (zone(560 + i, centered(509, y, 514, 47)))
-                r.roundBox(centered(509, y, 514, 47), 13, 0xffffff, .11f * a);
-            r.caption(library::sourceNames[i], 265, y, 395, 17, a, 480, 0xffffff, -1);
+        caption(L"后台查找本地磁盘上的应用。可在「自动隐藏的应用」中恢复入口。", 117);
+        group(144, 400);
+        for (int i = 0; i <= int(size(library::sourceNames)); ++i) {
+            float y = 168 + 44.f * i;
+            bool disks = i == int(size(library::sourceNames));
+            bool on = disks ? sources.drives : (sources.enabled & (1u << i)) != 0;
+            if (zone(560 + i, centered(509, y, 514, 42)))
+                r.roundBox(centered(509, y, 514, 42), 13, 0xffffff, .11f * a);
+            r.caption(disks ? L"扫描全部本地磁盘" : library::sourceNames[i], 265, y, 395, 17, a, 480,
+                      0xffffff, -1);
+            if (disks)
+                r.caption(driveProgress(), 678, y, 216, 14, a * .75f, 450, 0xffffff, 1);
             r.roundBox(centered(724, y, 51, 29), 15, on ? 0x27c77d : 0xffffff, a * (on ? .98f : .21f));
             r.circle(on ? 735 : 713, y, 11.7f, a);
         }
@@ -491,7 +495,9 @@ void paintSettings() {
                 row(500 + j, y, k.size() > 36 ? L"…" + k.substr(k.size() - 35) : k, L"移除目录");
             } else if (hub == 22) {
                 auto reason = sources.reason(k, cat.apps.at(k), cat.rules.at(k));
-                wstring why = L"目录已移除";
+                wstring why = reason == library::Drive       ? L"本地磁盘"
+                              : reason == library::Companion ? L"可能是辅助程序"
+                                                             : L"目录已移除";
                 for (int i = 0; i < int(size(library::sourceNames)); i++)
                     if (reason & (1u << i))
                         why = library::sourceNames[i];
@@ -586,6 +592,12 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
+    if (id == 568) {
+        auto next = sources;
+        next.drives = !next.drives;
+        changeSources(move(next));
+        return;
+    }
     if (id >= 560 && id < 560 + int(size(library::sourceNames))) {
         auto next = sources;
         next.enabled ^= 1u << (id - 560);

@@ -1,5 +1,6 @@
 future<library::Result> scanning;
 bool reportScan = false;
+#include "drive_scan.inl"
 set<wstring> broken, marks;
 Keys visibleRoot;
 map<wstring, Keys> folderView;
@@ -30,9 +31,13 @@ void refreshVisible() {
 }
 void checkStartup() {
     applyFilters();
-    for (auto &[k, a] : cat.apps)
-        if (!a.packaged && !PathIsUNCW(a.target.c_str()) && missing(a.target))
+    for (auto &[k, a] : cat.apps) {
+        // Validate cached drive paths in the first background scan, including sleeping USB disks.
+        auto rule = cat.rules.find(k);
+        if ((rule != cat.rules.end() && (rule->second & library::Drive)) ||
+            (!a.packaged && !PathIsUNCW(a.target.c_str()) && missing(a.target)))
             broken.insert(k);
+    }
 }
 vector<pair<wstring, bool>> localFiles;
 struct Layout {
@@ -57,6 +62,8 @@ void scanAsync(bool manual) {
 void pollScan() {
     if (captured || !dockDown.empty() || menu || ui.kind == Pop::Items || !scanning.valid() ||
         scanning.wait_for(chrono::seconds(0)) != future_status::ready)
+        return;
+    if (driveWriting())
         return;
     KillTimer(win, 61);
     library::Result out;
@@ -115,7 +122,8 @@ void pollScan() {
     updateRunning();
     reportScan = false;
     wakeUntil = max(wakeUntil, t + .05);
-    glass::asyncRefresh(win, cat);
+    glass::asyncRefresh(win, cat, false, filtered);
+    startDrives();
 }
 void checkpoint() {
     if (committed.root.empty())

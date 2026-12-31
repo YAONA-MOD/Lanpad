@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <windowsx.h>
+#include <dbt.h>
 #include <imm.h>
 #include <shellapi.h>
 #include <psapi.h>
@@ -1763,7 +1764,7 @@ struct Pad {
                     r.icons.erase(cat.name(key));
                     r.blurReady = false;
                     if (id == 16)
-                        glass::asyncRefresh(win, cat);
+                        glass::asyncRefresh(win, cat, false, filtered);
                     CoTaskMemFree(path);
                 }
             }
@@ -1938,19 +1939,29 @@ struct Pad {
             loadQuality();
             needsLayer = true;
             if (w) {
-                r.atlas.clear();
                 generation++;
-                r.icons.clear();
+                if (l == 2) {
+                    for (auto &name : driveIconBatch) {
+                        r.icons.erase(name);
+                        r.atlas.erase(name);
+                    }
+                } else {
+                    r.atlas.clear();
+                    r.icons.clear();
+                }
                 r.blurReady = false;
             }
+            if (l == 2)
+                driveIconBatch.clear();
             if (w || !visible)
                 queueIcons();
-            if (l && visible)
+            if (l == 1 && visible)
                 notice(L"已更新 " + to_wstring(w) + L" 个本地图标");
             wakeUntil = max(wakeUntil, t + .1);
             return 0;
         case WM_DESTROY:
             download.cancel = true;
+            stopDrives();
             unmirror();
             tray(false);
             for (int i = 1; i <= 3; i++)
@@ -2070,7 +2081,26 @@ struct Pad {
             else if (l == WM_RBUTTONUP)
                 openTray();
             return 0;
+        case WM_DEVICECHANGE:
+            if ((w == DBT_DEVICEARRIVAL || w == DBT_DEVICEREMOVECOMPLETE) && l &&
+                reinterpret_cast<DEV_BROADCAST_HDR *>(l)->dbch_devicetype == DBT_DEVTYP_VOLUME)
+                SetTimer(win, 85, 2000, nullptr);
+            return DefWindowProcW(win, msg, w, l);
         case WM_TIMER:
+            if (w == 85) {
+                KillTimer(win, 85);
+                driveRequested = sources.drives;
+                if (scanning.valid())
+                    rescanProject = true;
+                if (driveScan)
+                    driveScan->worker.request_stop();
+                scanAsync(false);
+                return 0;
+            }
+            if (w == driveTimer) {
+                pollDrives();
+                return 0;
+            }
             if (w == caretTimer) {
                 if (!visible || !searchEditing() || GetFocus() != win) {
                     KillTimer(win, caretTimer);

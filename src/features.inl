@@ -271,9 +271,24 @@ bool changeSources(library::Sources next, bool rescan = false) {
         notice(L"无法保存应用筛选设置");
         return false;
     }
+    auto previouslyFiltered = filtered;
+    bool changedDisks = sources.drives != next.drives;
     sources = move(next);
+    if (changedDisks) {
+        if (driveScan)
+            driveScan->worker.request_stop();
+        driveRequested = sources.drives;
+        rescan |= sources.drives;
+    }
     applyFilters();
     refreshVisible();
+    if (win && !test) {
+        for (auto &k : previouslyFiltered)
+            if (!excluded(k))
+                driveIcons.insert(k);
+        if (!driveIcons.empty())
+            SetTimer(win, driveTimer, 250, nullptr);
+    }
     if (rescan) {
         if (scanning.valid())
             rescanProject = true;
