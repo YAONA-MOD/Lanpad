@@ -2,7 +2,7 @@
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")
 namespace release {
-constexpr DWORD current = 40402;
+constexpr DWORD current = 40403;
 using Bytes = vector<unsigned char>;
 Bytes read(const fs::path &file) {
     ifstream f(file, ios::binary | ios::ate);

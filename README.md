@@ -23,7 +23,8 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 ## 软件更新
 
-- 4.3.1 及更早版本请先运行一次新版安装器，选用原来的安装目录。支持离线升级的版本也可将发布页的 `Lanpad.lpu` 放入程序旁的 Updates 目录，退出并重新启动。
+- 4.3.1 及更早版本请先运行一次新版安装器，选用原来的安装目录。支持离线升级的版本也可将对应发布页的 `Lanpad.lpu` 放入程序旁的 Updates 目录，退出并重新启动。
+- 4.4.0 至 4.4.2 会先升级到 4.4.3，再从新通道获取后续版本。需要离线升级的 4.3.1 用户请使用 [4.4.3 发布页](https://github.com/YAONA-MOD/Lanpad/releases/tag/v4.4.3) 的 `Lanpad.lpu` 离线升级。
 - 从 4.4 起，启动后及运行期间每 6 小时通过 HTTPS 向 lanpad.yhclai.cn 检查更新。可在「设置 → 系统 → 软件更新」关闭自动检查或手动检查。检查不上传本地应用清单、布局或搜索记录。
 - 发现新版后，可推迟 24 小时提醒或跳过此版本。确认更新后自动下载、核验并重启。新版启动失败时尝试恢复上个版本。更新沿用原目录和 data。
 
@@ -55,14 +56,33 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 - src/main.cpp 负责窗口与交互，src/liquid.hlsl 和 src/render.h 负责材质与绘制。src/find.h、src/project.inl 及 src/flows.inl 负责搜索和工作流。
 - src/edge_weights.h 是随源码提供的模型参数。可选的 tools/train_edges.py 使用 Python 和 NumPy 在合成轮廓上训练，不需要用户图片。
 - [应用图标](docs/assets/lan.svg) 以山峰、流云和月亮为图案。Windows 的 17 档图标已随源码提供。若要重新生成，在仓库根目录执行 `npm install --no-save --no-package-lock @resvg/resvg-js@2.6.2` 和 `node tools/brand.cjs`。普通编译无需 Node.js。
-- 发布时同步版本号和 tools/release-notes.txt（1 至 3 行）。package.cmd 生成安装器、Lanpad.lpu 和 stable.bin，依赖 PowerShell 7 和与 src/release.pub 对应的本机 CNG 签名密钥。仓库仅含验证公钥。独立分支若要发行自己的更新，请在隔离的项目副本中使用自己的密钥对和公钥，修改 src/online.h 中的服务器地址并重新编译。
 - --verify、--demo 和窗口压力测试使用开发时的特定布局数据。仓库未附带个人测试数据，请勿在空白配置上运行这些测试。官网演示使用专门构造的示例布局。
 - 在 PowerShell 运行 `./scripts/test-discovery.ps1` 可独立验证应用扫描、重名处理、筛选、持久化和多屏布局。测试只在 build 下创建临时样例。
+
+## 更换发布电脑
+
+发布工具适用于 Windows x64 和 PowerShell 7.4 及以上版本。普通编译无需密钥。发布私钥和解锁文件都不能放在仓库、官网或构建产物中。
+
+1. 在新电脑上检出可信源码，分别取回离线保存的加密备份（Lanpad-v2.p8）和解锁文件（Lanpad-v2.key）。请分开保管，拿到两者即可签发更新。
+2. 双击 scripts/Import-ReleaseKey.cmd，依次选择上述文件。也可以运行下方命令。导入工具核对 src/release.pub 后将发布凭据保存到当前用户的本地应用数据目录，使用 Windows DPAPI 保护。换机时请重新导入，不能直接复制 DPAPI 缓存。
+3. 在仓库根目录执行最后一条命令验证本机密钥。发布工具不会在密钥缺失时生成新密钥。先验证新机能发布，再停用旧机。
+
+~~~powershell
+pwsh -NoProfile -File scripts/Import-ReleaseKey.ps1 -Backup X:\Lanpad-v2.p8 -Unlock Y:\Lanpad-v2.key
+pwsh -NoProfile -File tools/package.ps1
+~~~
+
+## 版本发布
+
+- 更新版本号及 tools/release-notes.txt（1 至 3 行），执行 build.cmd 和 package.cmd。安装包、Lanpad.lpu 和 stable.bin 位于 dist。用 Lanpad/Lanpad.exe --verify-feed 验证本地版本清单和更新包。
+- 4.4.3 是一次性过渡版。其两个通道使用不同的签名，载荷为同一程序。旧密钥仅用于签发这一次过渡包。后续发布只用新密钥。
+- **保留旧入口**。服务器上的 updates/windows-x64/stable.bin 和 updates/windows-x64/Lanpad-4.4.3.lpu 必须长期指向旧密钥签发的 4.4.3。迁站时可从 4.4.3 发布页取回 stable-legacy.bin 和 Lanpad.lpu，对照 SHA256SUMS.txt 后分别恢复为上述文件。不得用新版清单覆盖这两个文件。
+- 从 4.4.3 起，客户端只读取 updates/windows-x64/v2/ 下的更新。4.4.3 发布页的 Lanpad-v2.lpu 和 stable-v2.bin 对应新通道。自 4.4.4 起，常规发布恢复使用 Lanpad.lpu 文件名。
 
 ## 官网部署
 
 - `docs` 是静态官网，可用 `python -m http.server 8080 --directory docs` 预览。GitHub Pages 镜像直接链接 GitHub Releases。
-- 自托管站点需备齐上述三个 dist 文件和包含安装器（Lanpad-Setup.exe）、更新包（Lanpad.lpu）的 SHA256SUMS.txt。运行 python tools/website.py SHA256SUMS.txt 验证版本及摘要，生成 dist/Lanpad-Website.zip。先上传 updates/windows-x64 下带版本号的包和官网文件，保留旧包，最后原子替换 stable.bin。服务器无需运行 Python。
+- 自托管站点需备齐上述三个 dist 文件和包含安装器（Lanpad-Setup.exe）、更新包（Lanpad.lpu）的 SHA256SUMS.txt。运行 python tools/website.py SHA256SUMS.txt 验证版本及摘要，生成 dist/Lanpad-Website.zip。先上传 updates/windows-x64/v2/ 下带版本号的包和官网文件，保留旧包，最后原子替换 v2/stable.bin。不要使用会清除目标目录额外文件的同步方式。服务器无需运行 Python。
 - 官网优先提供同版本的本地安装包。若检测到更新的 GitHub 正式版，首页按钮会切换到该版的下载链接。每次更新自托管安装包，需重新生成并部署压缩包。访问 [本地下载页](https://lanpad.yhclai.cn/download/) 可直接获取服务器上的版本。
 
 ## 授权

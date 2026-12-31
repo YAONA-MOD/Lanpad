@@ -13,6 +13,7 @@
 !/docs/
 !/scripts/
 !/scripts/*.ps1
+!/scripts/Import-ReleaseKey.cmd
 /src/*
 !/src/*.cpp
 !/src/*.inl
@@ -23,6 +24,9 @@
 !/src/setup.jpg
 !/src/phonetics.bin
 !/src/release.pub
+!/src/legacy.pub
+**/*.p8
+**/*.dpapi
 /tools/*
 !/tools/train_edges.py
 !/tools/package.ps1
