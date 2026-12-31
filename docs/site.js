@@ -13,7 +13,27 @@ const items = [
   ['应用商店','yingyongshangdian yysd store'],['Photoshop','adobe ps'],['Illustrator','adobe ai'],['Premiere Pro','adobe pr'],
   ['After Effects','adobe ae'],['Blender','bl 3d'],['Claude','ai'],['钉钉','dingding dd']
 ];
-const order = [8,9,10,21,12,13,11,14,15,16,25,26,17,4,0,1,2,3,5,6,7,18,19,20,22,23,24,27];
+const order = [8,9,10,21,11,13,12,15,25,16,14,17,26,4,0,1,2,3,5,6,7,18,19,20,22,23,24,27];
+const creative = [21,22,23,24,25,15,3,11];
+let inFolder = false, folderPage = 0;
+function artwork(index){
+  const art=document.createElement('i');
+  art.className='art';
+  art.style.setProperty('--x', index % 7 / 6 * 100 + '%');
+  art.style.setProperty('--y', Math.floor(index/7) / 3 * 100 + '%');
+  return art;
+}
+function folderView(open){
+  if(open)folderPage=page;
+  inFolder=open;
+  page=open?0:folderPage;
+  query.value='';
+  $('.field').hidden=open;
+  $('.back').hidden=!open;
+  draw(open?1:-1);
+  (open ? $('.back') : $('#folder'))?.focus({preventScroll:true});
+}
+$('.back').onclick=()=>folderView(false);
 let page = 0, pages = 2, toastTimer;
 const showHint = text => {
   clearTimeout(toastTimer);
@@ -23,28 +43,54 @@ const showHint = text => {
 function draw(scroll = 0){
   const count = small.matches ? 12 : 14;
   const key = query.value.trim().replace(/\s/g,'').toLowerCase();
-  const hits = order.filter(i => items[i].join(' ').toLowerCase().replace(/\s/g,'').includes(key));
+  const hits = inFolder ? creative : order.filter(i => items[i].join(' ').toLowerCase().replace(/\s/g,'').includes(key));
   pages = Math.ceil(hits.length/count);
   page = Math.min(page, Math.max(0,pages - 1));
   const results = hits.slice(page * count,(page + 1) * count);
   grid.replaceChildren();
+  $('.hint').textContent='';
+  pager.style.visibility=pages<=1?'hidden':'visible';
+  // 预览中的文件夹使用同一套图标，打开时只切换网格内容。
+  if(!key && !inFolder){
+    if(!small.matches) results.splice(page?14:12,0,page?-2:-1);
+    else if(page===pages-1) results.push(-1,-2);
+  }
   results.forEach((index,pos) => {
     const tile = document.createElement('button');
+    // 翻页沿手势方向分行回弹，图标和文件夹同时落位。
+    if(!reduced.matches && scroll) tile.animate([
+      {opacity:.15,transform:'translateX('+scroll*42+'px) scale(.95)'},
+      {opacity:1,transform:'translateX(0) scale(1)'}
+    ],{duration:370,delay:Math.floor(pos/(small.matches?4:5))*38,fill:'backwards',easing:'cubic-bezier(.2,1.25,.4,1)'});
     tile.className = 'tile';
-    tile.innerHTML = '<i class="art"></i><span></span>';
+    if(index<0){
+      tile.className='shortcut';
+      const art=document.createElement('i');
+      const label=document.createElement('span');
+      if(index===-1){
+        tile.id='folder';
+        art.className='art folder';
+        creative.slice(0,4).forEach(i=>art.append(artwork(i)));
+        label.textContent='创意工具';
+        tile.onclick=()=>folderView(true);
+      }else{
+        art.className='art logo';
+        label.textContent='岚启动台';
+        tile.setAttribute('aria-label','观看岚启动台演示');
+        tile.onclick=()=>openMedia(true);
+      }
+      tile.append(art,label);
+      grid.append(tile);
+      return;
+    }
+    tile.append(artwork(index),document.createElement('span'));
     const name = items[index][0];
     tile.lastChild.textContent = name;
-    tile.style.setProperty('--x', index % 7 / 6 * 100 + '%');
-    tile.style.setProperty('--y', Math.floor(index/7) / 3 * 100 + '%');
     tile.addEventListener('click',()=>{
-      if(!reduced.matches) tile.firstChild.animate([{transform:'scale(.91)'},{transform:'translateY(-9px) scale(1.08)'},{transform:'none'}],{duration:430,easing:'ease-out'});
+      if(!reduced.matches) tile.firstChild.animate([{transform:'scale(.96)'},{transform:'translateY(-9px) scale(1.065)'},{transform:'none'}],{duration:430,easing:'ease-out'});
       showHint('网页预览 · 安装后可启动本机的 ' + name);
     });
     grid.append(tile);
-    if(!reduced.matches && scroll) tile.animate([
-      {opacity:.15,transform:'translateX('+scroll*42+'px) scale(.93)'},
-      {opacity:1,transform:'translateX(0) scale(1)'}
-    ],{duration:370,delay:Math.floor(pos/(small.matches?4:7))*38,fill:'backwards',easing:'cubic-bezier(.2,1.25,.4,1)'});
   });
   if(!results.length) grid.innerHTML='<p class="empty">示例里没有这个应用<br>试试「微信」或「PS」</p>';
   pager.replaceChildren();
@@ -57,19 +103,30 @@ function draw(scroll = 0){
   }
 }
 query.addEventListener('input',()=>{page=0;draw()});
-small.addEventListener('change',()=>{page=0;draw()});
+small.addEventListener('change',()=>{
+  if(inFolder){inFolder=false;$('.back').hidden=true;$('.field').hidden=false;}
+  page=0;draw();
+});
 let touch;
-grid.addEventListener('touchstart',ev=>{touch=ev.touches[0].clientX},{passive:true});
+grid.addEventListener('touchstart',ev=>{touch=ev.touches[0]},{passive:true});
 grid.addEventListener('touchend',ev=>{
-  const dx=touch-ev.changedTouches[0].clientX;
-  if(Math.abs(dx)>45 && pages>1){
+  if(!touch)return;
+  const end=ev.changedTouches[0], dx=touch.clientX-end.clientX, dy=touch.clientY-end.clientY;
+  touch=null;
+  if(Math.abs(dx)>Math.max(45,Math.abs(dy)) && pages>1){
     page=(page+pages+Math.sign(dx))%pages;
     draw(Math.sign(dx));
   }
 },{passive:true});
 stage.addEventListener('keydown',e=>{
-  if(e.key==='Escape') {hidePalette();query.blur()}
-  if(e.target!==query && pages>1 && ['ArrowRight','ArrowLeft'].includes(e.key)){
+  if(e.isComposing)return;
+  if(e.key==='Enter' && e.target===query && query.value.trim())grid.querySelector('.tile')?.click();
+  if(e.key==='Escape') {
+    if(!palette.hidden){hidePalette();tune.focus();}
+    else if(inFolder)folderView(false);
+    else if(!query.value)query.blur();
+  }
+  if(e.target!==query && palette.hidden && pages>1 && ['ArrowRight','ArrowLeft'].includes(e.key)){
     const d=e.key==='ArrowLeft'?-1:1;
     page=(page+pages+d)%pages; draw(d); pager.children[page].focus();
   }
@@ -82,7 +139,7 @@ tune.onclick=()=>{
   tune.setAttribute('aria-expanded',String(!palette.hidden));
 };
 const themes=['晨曦','深海','极光','月白','曜石','水晶'];
-const colors=['#af5e6c58','#20427b49','#6547b475','#93aabe65','#061634a8','#487db733'];
+const colors=['#94445995','#1d417c87','#5033979c','#70839b88','#071932c7','#2670a57e'];
 themes.forEach((theme,i)=>{
   const b=document.createElement('button');
   b.innerHTML='<i></i>'+theme;
