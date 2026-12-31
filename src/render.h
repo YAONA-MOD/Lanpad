@@ -9,7 +9,7 @@
 #include <d2d1_1helper.h>
 #include <d2d1effects.h>
 #include <dcomp.h>
-#include <dxgi1_3.h>
+#include <dxgi1_4.h>
 #include <dwrite.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -158,6 +158,8 @@ struct Renderer {
         DXGI_ADAPTER_DESC desc = {};
         if (SUCCEEDED(dx->GetAdapter(&adapterInfo)) && SUCCEEDED(adapterInfo->GetDesc(&desc)))
             iconLimit = desc.DedicatedVideoMemory <= (size_t(1) << 30) ? 76 : 132;
+        capacityLimit=iconLimit;
+        if(adapterInfo)adapterInfo.As(&memoryAdapter);
         MONITORINFOEXW mi = {};
         mi.cbSize = sizeof(mi);
         DEVMODEW mode = {};
@@ -501,16 +503,7 @@ struct Renderer {
     Bitmap loadIcon(const App &a) { return upload(decode(a, iconStyle, theme)); }
     static vector<UINT32> decode(const App &a, int variant, int palette = 0, bool checkCustom = true) {
         vector<UINT32> pixels(256 * 256);
-        auto readTile = [&](const fs::path &file) {
-            HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h == INVALID_HANDLE_VALUE)
-                return false;
-            DWORD bytes = 0;
-            bool ok = ReadFile(h, pixels.data(), 262144, &bytes, nullptr) && bytes == 262144;
-            CloseHandle(h);
-            return ok;
-        };
+        auto readTile = [&](const fs::path &file) { return tile::load(file,pixels); };
         int slot = glass::currentSet.load();
         if ((checkCustom && readTile(glass::custom(a))) || (slot && readTile(glass::setPath(a, slot))) ||
             (glass::automaticAI && readTile(glass::upscalePath(a))) || readTile(glass::cache(a))) {
@@ -575,8 +568,20 @@ struct Renderer {
     UINT refreshHz = 60;
     unsigned long long drawStamp = 0;
     map<wstring, unsigned long long> lastDraw;
-    size_t iconLimit = 116;
+    ComPtr<IDXGIAdapter3> memoryAdapter;
+    ULONGLONG nextBudget=0;
+    size_t iconLimit = 116,capacityLimit=116;
     void budget() {
+        auto stamp=GetTickCount64();
+        if(stamp>=nextBudget){
+            nextBudget=stamp+5000;
+            MEMORYSTATUSEX sys={sizeof(sys)};
+            DXGI_QUERY_VIDEO_MEMORY_INFO local{};
+            bool pressure=GlobalMemoryStatusEx(&sys)&&sys.dwMemoryLoad>=88;
+            if(memoryAdapter&&SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&local))&&local.Budget)
+                pressure|=local.CurrentUsage>local.Budget*9/10;
+            iconLimit=pressure?min(capacityLimit,size_t(60)):capacityLimit;
+        }
         if (icons.size() > iconLimit + 24) {
             vector<pair<unsigned long long, wstring>> order;
             for (auto &[key, image] : icons)
@@ -624,10 +629,9 @@ struct Renderer {
                     item.checked = true;
                     error_code ec;
                     if (!glass::alternative(a)) {
-                        ifstream f(glass::layersFor(a), ios::binary);
-                        if (f) {
+                        {
                             vector<UINT32> pixels(2 * 65536);
-                            if (f.read((char *)pixels.data(), pixels.size() * 4)) {
+                            if (tile::load(glass::layersFor(a),pixels)) {
                                 item.plate = bitmap(256, 256, pixels.data());
                                 item.mark = bitmap(256, 256, pixels.data() + 65536);
                             }

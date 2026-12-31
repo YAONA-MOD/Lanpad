@@ -92,15 +92,16 @@ void idleSoon() {
         KillTimer(win, 66);
         return;
     }
-    SetTimer(win, 66, 60000, nullptr);
+    SetTimer(win, 66, 20000, nullptr);
 }
 void standby() {
-    if (visible || desktopBar || test || !r.dc || !opt[Energy])
+    if (visible || desktopBar || test || !opt[Energy])
         return;
     if (preparing.valid() || !ready.empty() || glass::busy) {
         idleSoon();
         return;
     }
+    if(!r.dc){ releaseIdlePages();return; }
     r.trim();
     ComPtr<IDXGIDevice3> dx;
     if (SUCCEEDED(r.gpu.As(&dx)))
@@ -111,7 +112,7 @@ void standby() {
         deepIdle();
         return;
     }
-    SetTimer(win, 67, 540000, nullptr);
+    SetTimer(win, 67, 100000, nullptr);
 }
 ComPtr<ID3D11Device> parked;
 void deepIdle() {
@@ -144,10 +145,13 @@ void deepIdle() {
         if (SUCCEEDED(parked.As(&dx)))
             dx->Trim();
     }
+    releaseIdlePages();
+}
+void releaseIdlePages(){
     index.terms.clear();
     CoFreeUnusedLibrariesEx(0, 0);
     HEAP_OPTIMIZE_RESOURCES_INFORMATION heapOptions = {HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, 0};
     HeapSetInformation(nullptr, HeapOptimizeResources, &heapOptions, sizeof(heapOptions));
-    // 十分钟未使用时，把可回收的驻留页交还系统；保留设备句柄以便再次唤起。
+    // 在后台空闲时交还可回收的驻留页。
     EmptyWorkingSet(GetCurrentProcess());
 }

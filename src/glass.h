@@ -2,6 +2,7 @@
 #include "icon_source.h"
 #include <thread>
 #include <atomic>
+#include "tile_cache.h"
 // 生成时保留源文件，渲染只需上传一次预乘 BGRA 贴图。
 namespace glass {
 constexpr int N = 256;
@@ -179,7 +180,11 @@ bool storePixels(fs::path path, const vector<UINT32> &pixels) {
     auto tmp = path;
     tmp += L".tmp";
     ofstream f(tmp, ios::binary);
-    f.write((const char *)pixels.data(), pixels.size() * 4);
+    auto compact = tile::automatic(path) ? tile::pack(pixels) : vector<BYTE>{};
+    if (compact.empty())
+        f.write((const char *)pixels.data(), pixels.size() * 4);
+    else
+        f.write((const char *)compact.data(),compact.size());
     f.close();
     return f.good() && MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
@@ -247,6 +252,33 @@ int refresh(const Catalog &cat, bool force, const set<wstring> &skip = {}, const
     auto base = dataDir / L"Glass";
     fs::create_directories(base, ec);
     bool upgrade = !fs::exists(base / L"v5.ready", ec);
+    if (only.empty() && !fs::exists(base / L"packed53.ready", ec)) {
+        // Migrate generated images only, after a successful read. Leave user art intact.
+        bool complete = true;
+        for (fs::directory_iterator it(base,ec), end; !ec && it!=end; it.increment(ec)) {
+            auto file=it->path();
+            if (!tile::automatic(file) || file.stem().wstring().find_first_not_of(L"0123456789")!=wstring::npos ||
+                (GetFileAttributesW(file.c_str()) & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))) continue;
+            auto size=file.extension()==L".layers"?131072u:65536u;
+            if(it->file_size(ec)!=size*4)continue;
+            vector<UINT32> pixels(size);
+            if(!tile::load(file,pixels)||!storePixels(file,pixels))complete=false;
+            Sleep(2);
+        }
+        if(complete && !ec)atomicWrite(base/L"packed53.ready",L"1");
+    }
+    if (only.empty()) {
+        set<fs::path> active;
+        for(auto &[key,app]:cat.apps) active.insert(cache(app).stem());
+        for(fs::directory_iterator it(base,ec),end; !ec && it!=end; it.increment(ec)){
+            auto file=it->path();
+            if(!tile::automatic(file)||active.contains(file.stem()) ||
+               file.stem().wstring().find_first_not_of(L"0123456789")!=wstring::npos ||
+               (GetFileAttributesW(file.c_str())&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)))continue;
+            auto when=it->last_write_time(ec);
+            if(!ec && fs::file_time_type::clock::now()-when>chrono::hours(24*30))fs::remove(file,ec);
+        }
+    }
     map<wstring, wstring> report;
     for (auto &row : lines(base / L"quality.tsv")) {
         auto v = split(row, '\t');
@@ -266,7 +298,8 @@ int refresh(const Catalog &cat, bool force, const set<wstring> &skip = {}, const
             continue;
         }
         auto path = cache(a);
-        if (!upgrade && !force && fs::file_size(path, ec) == N * N * 4) {
+        auto bytes=fs::file_size(path,ec);
+        if (!upgrade && !force && !ec && bytes>8 && bytes<=N*N*4) {
             auto age = fs::last_write_time(path, ec);
             if (a.packaged || PathIsUNCW(a.target.c_str()) || fs::last_write_time(a.target, ec) <= age)
                 continue;

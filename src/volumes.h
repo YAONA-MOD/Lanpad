@@ -97,7 +97,15 @@ bool skipFolder(const wstring &name) {
                                       L"updatecache"};
     return name.empty() || name.front() == L'.' || name.front() == L'$' || omit.contains(name);
 }
+bool gameSupport(const wstring &name) {
+    return name == L"unityplayer.exe" || name == L"beservice.exe" || name == L"beservice_x64.exe" ||
+           name.starts_with(L"easyanticheat") || name.starts_with(L"unrealcefsubprocess") ||
+           name.starts_with(L"steamwebhelper") || name.starts_with(L"ue4prereq") ||
+           name == L"gamelaunchhelper.exe" || name == L"eossdk-win64-shipping.exe";
+}
 bool auxiliaryFile(const wstring &file) {
+    if (gameSupport(file))
+        return true;
     auto stem = file.substr(0, file.size() - 4);
     if (stem.starts_with(L"old_") || stem.starts_with(L"new_") || stem.starts_with(L"lanpad-") ||
         stem.starts_with(L"vcredist") || stem.starts_with(L"vc_redist") || stem.starts_with(L"unins") ||
@@ -254,12 +262,20 @@ struct FindHandle {
             FindClose(h);
     }
 };
+} // namespace volumes
+#include "changes.h"
+namespace volumes {
 template <class Emit, class Tick>
-Stats walk(vector<fs::path> disks, set<wstring> known, stop_token stop, Emit emit, Tick tick) {
+Stats walk(vector<fs::path> disks, set<wstring> known, stop_token stop, Emit emit, Tick tick,
+           change::Plan *plan = nullptr) {
     Stats stats;
     vector<vector<fs::path>> stacks;
     for (auto &base : disks)
         stacks.push_back({base});
+    if (plan)
+        plan->restore(stacks);
+    ULONGLONG nextSave = GetTickCount64() + 12000;
+    vector<vector<fs::path>> lag;
     set<wstring> occupied, versions;
     for (auto &key : known) {
         auto p = fs::path(key);
@@ -270,6 +286,8 @@ Stats walk(vector<fs::path> disks, set<wstring> known, stop_token stop, Emit emi
     }
     ULONGLONG slice = GetTickCount64();
     auto yield = [&] {
+        while (plan && plan->pause && plan->pause->load() && !stop.stop_requested())
+            Sleep(100);
         auto stamp = GetTickCount64();
         if (stamp - slice >= 8) {
             tick(stats);
@@ -284,8 +302,18 @@ Stats walk(vector<fs::path> disks, set<wstring> known, stop_token stop, Emit emi
             if (stack.empty() || stop.stop_requested())
                 continue;
             more = true;
+            // 只保存上一轮已提交的遍历位置，中断时宁可重复少量目录也不漏掉排队中的入口。
+            if (plan && plan->full && GetTickCount64() >= nextSave) {
+                if (!lag.empty())
+                    plan->save(lag);
+                lag = stacks;
+                nextSave = GetTickCount64() + 12000;
+            }
             auto dir = move(stack.back());
             stack.pop_back();
+            if (plan && plan->excluded(dir))
+                continue;
+            bool shallow = plan && plan->changes.shallow.contains(dir) && !plan->changes.deep.contains(dir);
             WIN32_FIND_DATAW item{};
             FindHandle handle{FindFirstFileExW((dir / L"*").c_str(), FindExInfoBasic, &item,
                                                FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH)};
@@ -309,7 +337,7 @@ Stats walk(vector<fs::path> disks, set<wstring> known, stop_token stop, Emit emi
                 if (attr & skip)
                     continue;
                 if (attr & FILE_ATTRIBUTE_DIRECTORY) {
-                    if (!skipFolder(lower(item.cFileName))) {
+                    if (!shallow && !skipFolder(lower(item.cFileName))) {
                         auto child = dir / item.cFileName;
                         if (child != home && child != dataDir)
                             stack.push_back(move(child));
@@ -350,6 +378,15 @@ Stats walk(vector<fs::path> disks, set<wstring> known, stop_token stop, Emit emi
                     continue;
                 if (product == L"godot engine" || product == L"unity" || product == L"electron")
                     product = lower(title = path.stem().wstring());
+                // Keep platform launchers separate from a game's internal runtime.
+                if ((product == L"unreal engine" || product == L"ue4game" || product == L"ue5game") &&
+                    lower(path.stem().wstring()).ends_with(L"-win64-shipping")) {
+                    title = path.stem().wstring();
+                    title.resize(title.size() - 15);
+                    if (!usable(title))
+                        continue;
+                    product = lower(title);
+                }
                 auto rank = score(path, title);
                 auto &best = entries[product];
                 if (best.second.target.empty() || best.first < rank)
@@ -398,6 +435,12 @@ Stats walk(vector<fs::path> disks, set<wstring> known, stop_token stop, Emit emi
                     leaf == L"support" ||
                     (directory.find(L"\\appdata\\") != wstring::npos &&
                      directory.find(L"\\programs\\") == wstring::npos && best.first < 6);
+                bool libraryGame = directory.find(L"\\steamapps\\common\\") != wstring::npos ||
+                                   directory.find(L"\\epic games\\") != wstring::npos ||
+                                   directory.find(L"\\gog games\\") != wstring::npos;
+                if (libraryGame && file.ends_with(L"-win64-shipping.exe") &&
+                    directory.ends_with(L"\\binaries\\win64") && !child && best.first >= 5)
+                    uncertain = false;
                 ++stats.found;
                 emit(move(best.second), uncertain);
             }
@@ -418,38 +461,46 @@ struct DriveScan {
     condition_variable_any room;
     deque<Candidate> pending;
     atomic<unsigned> folders = 0, inaccessible = 0;
-    atomic<bool> finished = false, failed = false, interacting = false;
+    atomic<bool> finished = false, failed = false, interacting = false, paused = false;
     jthread worker; // Last member: stopped and joined before the queue is destroyed.
 
-    void start(set<wstring> known, vector<fs::path> roots = {}, duplicate::Targets links = {}) {
-        worker = jthread(
-            [this, paths = move(known), disks = move(roots), links = move(links)](stop_token stop) mutable {
-                DWORD mode = 0;
-                SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mode);
-                if (!SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN))
-                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
-                try {
-                    auto push = [&](App app, bool companion) {
-                        companion |= duplicate::support(lower(fs::path(app.target).filename().wstring()));
-                        auto match = companion ? wstring{} : duplicate::matchDrive(links, app.target);
-                        unique_lock lock(gate);
-                        if (room.wait(lock, stop, [&] { return pending.size() < 64; }))
-                            pending.push_back({move(app), companion, move(match)});
-                    };
-                    auto tick = [&](const volumes::Stats &s) {
-                        folders = s.folders;
-                        inaccessible = s.skipped;
-                        if (interacting && !stop.stop_requested())
-                            Sleep(22);
-                    };
-                    if (disks.empty())
-                        disks = volumes::roots();
-                    volumes::walk(move(disks), move(paths), stop, push, tick);
-                } catch (...) {
-                    failed = true;
-                }
-                finished = true;
-            });
+    void start(set<wstring> known, vector<fs::path> roots = {}, duplicate::Targets links = {},
+               change::Plan plan = {}) {
+        worker = jthread([this, paths = move(known), disks = move(roots), links = move(links),
+                          plan = move(plan)](stop_token stop) mutable {
+            DWORD mode = 0;
+            SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mode);
+            if (!SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN))
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+            try {
+                auto push = [&](App app, bool companion) {
+                    companion |= duplicate::support(lower(fs::path(app.target).filename().wstring()));
+                    auto match = companion ? wstring{} : duplicate::matchDrive(links, app.target);
+                    unique_lock lock(gate);
+                    if (room.wait(lock, stop, [&] { return pending.size() < 64; }))
+                        pending.push_back({move(app), companion, move(match)});
+                };
+                auto tick = [&](const volumes::Stats &s) {
+                    folders = s.folders;
+                    inaccessible = s.skipped;
+                    if (interacting && !stop.stop_requested())
+                        Sleep(22);
+                };
+                plan.pause = &paused;
+                if (disks.empty() && plan.changes.empty())
+                    disks = volumes::roots();
+                for (auto &p : plan.changes.shallow)
+                    if (!plan.changes.deep.contains(p) && change::allowed(p, plan.omit, true))
+                        disks.push_back(p);
+                for (auto &p : plan.changes.deep)
+                    if (change::allowed(p, plan.omit, true))
+                        disks.push_back(p);
+                volumes::walk(move(disks), move(paths), stop, push, tick, &plan);
+            } catch (...) {
+                failed = true;
+            }
+            finished = true;
+        });
     }
     bool take(vector<Candidate> &items, size_t limit) {
         unique_lock lock(gate, try_to_lock);

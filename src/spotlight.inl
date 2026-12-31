@@ -320,6 +320,7 @@ void launchExtra(const lookup::Extra &e) {
     }
     if (e.kind == L"最近搜索" || e.kind == L"常用搜索") {
         query = e.title;
+        positionText(query.size());
         search();
         return;
     }

@@ -27,18 +27,21 @@ bool under(const fs::path &file, const fs::path &base) {
 struct Sources {
     unsigned enabled = defaults;
     bool drives = true;
-    Keys dirs;
+    Keys dirs, omitted;
+    map<wstring,wstring> preferred;
     set<wstring> shown;
     void load() {
         *this = {};
         for (auto &line : lines(dataDir / L"sources.tsv")) {
             auto v = split(line, '\t');
+            if(v.size()==3&&v[0]==L"Default"){preferred[v[1]]=v[2];continue;}
             if (v.size() != 2 || v[1].empty())
                 continue;
             if (v[0] == L"M")
                 enabled = wcstoul(v[1].c_str(), nullptr, 10) & 255;
             else if (v[0] == L"Drives")
                 drives = v[1] != L"0";
+            else if(v[0]==L"X")omitted.push_back(v[1]);
             else if (v[0] == L"D")
                 dirs.push_back(v[1]);
             else if (v[0] == L"V")
@@ -48,6 +51,8 @@ struct Sources {
     bool save() const {
         wstring s = L"M\t" + to_wstring(enabled) + L"\n";
         s += drives ? L"Drives\t1\n" : L"Drives\t0\n";
+        for(auto &[base,k]:preferred)s+=L"Default\t"+base+L"\t"+k+L"\n";
+        for(auto &dir:omitted)s+=L"X\t"+dir+L"\n";
         for (auto &dir : dirs)
             s += L"D\t" + dir + L"\n";
         for (auto &k : shown)
@@ -58,6 +63,7 @@ struct Sources {
         if (shown.contains(key))
             return 0;
         if (mask & Drive) {
+            for(auto &p:omitted)if(under(a.target,p))return Drive;
             if (any_of(dirs.begin(), dirs.end(), [&](auto &d) { return under(a.target, d); }))
                 return 0;
             if (!drives)
@@ -262,6 +268,15 @@ Entry describe(const App &a, unsigned source) {
         wstring url = buffer;
         auto u = lower(url);
         e.id = L"url:" + url;
+        // Steam uses two common spellings of the same launch URL. Keep URLs
+        // with parameters separate so alternate launch modes remain selectable.
+        for (wstring prefix : {L"steam://rungameid/", L"steam://run/"}) {
+            if(!u.starts_with(prefix))continue;
+            auto id=u.substr(prefix.size());
+            if(id.ends_with(L"/"))id.pop_back();
+            if(!id.empty() && id.find_first_not_of(L"0123456789")==wstring::npos)
+                e.id=L"steam:"+id;
+        }
         if (u.starts_with(L"steam://rungameid/") || u.starts_with(L"steam://run/") ||
             u.starts_with(L"com.epicgames.launcher://apps/") || u.starts_with(L"goggalaxy://") ||
             u.starts_with(L"uplay://launch/") || u.starts_with(L"battlenet://"))

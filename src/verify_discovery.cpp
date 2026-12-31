@@ -62,6 +62,66 @@ void verifyVolumes() {
     check(again.reason(L"exe", batch.front().app, Drive | Companion) == Companion, "recoverable companion");
     again.shown.insert(L"exe");
     check(!again.reason(L"exe", batch.front().app, Drive | Companion), "manual restore");
+    check(volumes::auxiliaryFile(L"easyanticheat_eos.exe") &&
+              !volumes::auxiliaryFile(L"rift-win64-shipping.exe"),
+          "game payload and helper");
+    auto shortcutId = [&](wstring url) {
+        fs::path link = disk / (to_wstring(url.size()) + L".url");
+        atomicWrite(link, L"[InternetShortcut]\r\nURL=" + url + L"\r\n");
+        return describe({L"Demo", link.wstring()}, DesktopLink).id;
+    };
+    check(shortcutId(L"steam://run/1234/") == shortcutId(L"steam://rungameid/1234") &&
+              shortcutId(L"steam://run/1234/a") != shortcutId(L"steam://run/1234"),
+          "Steam URL variants");
+    options.preferred[L"editor"] = L"editor 2026";
+    options.omitted = {disk.wstring()};
+    options.drives = true;
+    check(options.save(), "save excluded paths");
+    again.load();
+    check(again.preferred == options.preferred && again.omitted == options.omitted &&
+              again.reason(L"exe", batch.front().app, Drive) == Drive,
+          "excluded drive app and version preferences");
+    change::Plan one;
+    one.changes.shallow.insert(disk);
+    check(volumes::walk(
+              {disk}, {}, {}, [](App, bool) {}, [](auto) {}, &one)
+                  .folders == 1,
+          "incremental exact directory");
+    one.omit = options.omitted;
+    check(
+        volumes::walk({deep}, {}, {}, [](App, bool) {}, [](auto) {}, &one).folders == 0, "omit descendants");
+    {
+        auto fixture = dataDir;
+        dataDir = fixture / L"state";
+        fs::create_directory(dataDir);
+        change::Plan resume;
+        resume.full = resume.resume = true;
+        check(change::allowed(deep, {}, true) && !change::allowed(deep, {disk.wstring()}, true),
+              "safe scan roots");
+        resume.save({{deep}});
+        vector<vector<fs::path>> queue{{disk.root_path()}};
+        resume.restore(queue);
+        check(queue[0].size() == 1 && queue[0].front() == deep, "resume scan from checkpoint");
+        resume.save({{deep / L".."}});
+        resume.restore(queue);
+        check(queue[0].front() == deep, "invalid checkpoint rejected");
+        {
+            change::Watch live;
+            live.start({}, {disk});
+            for (int i = 0; i < 150 && !live.ready; ++i)
+                Sleep(10);
+            check(live.ready && !live.degraded, "watcher ready");
+            ofstream(deep / L"NewApp.exe") << "test";
+            ofstream(deep / L"NewApp.lnk") << "test";
+            change::Work delta;
+            for (int i = 0; i < 100 && delta.empty(); ++i) {
+                Sleep(50);
+                delta = live.take();
+            }
+            check(delta.links && delta.shallow.contains(deep) && !delta.overflow, "file alerts coalesced");
+        }
+        dataDir = fixture;
+    }
     stop_source cancel;
     cancel.request_stop();
     auto stopped = volumes::walk({disk}, {}, cancel.get_token(), [](App, bool) {}, [](auto) {});

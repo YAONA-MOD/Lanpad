@@ -11,7 +11,7 @@ void loadQuality() {
     }
 }
 int section(int id) const {
-    return id == 20   ? 8
+    return id == 26 ? 3 : id == 27 ? 1 : id == 20   ? 8
            : id == 18 ? 2
            : id == 19 ? 7
            : id < 10  ? id
@@ -44,6 +44,12 @@ wstring themeData() const {
         data += L"\t" + to_wstring(opt[field]);
     return data;
 }
+static constexpr int finishFields[]={Tint,Gloss,Grain,Depth};
+wstring finishData()const{
+    wstring data=themeData();
+    for(int field:finishFields)data+=L"\t"+to_wstring(opt[field]);
+    return data;
+}
 array<wstring, 3> myThemes;
 void saveThemes() {
     if (!test && !atomicWrite(dataDir / L"themes.tsv",
@@ -62,7 +68,7 @@ wstring layoutData() const {
 }
 void applyTheme(wstring data, const Keys &layout = {}) {
     auto v = split(data, '\t');
-    if (v.size() != 3 + size(themeFields))
+    if (v.size() != 3 + size(themeFields) && v.size()!=3+size(themeFields)+size(finishFields))
         return;
     style = clamp(_wtoi(v[0].c_str()), 0, 3);
     theme = clamp(_wtoi(v[1].c_str()), 0, 3);
@@ -70,6 +76,8 @@ void applyTheme(wstring data, const Keys &layout = {}) {
     int j = 3;
     for (int field : themeFields)
         setOption(field, _wtoi(v[j++].c_str()), false);
+    for(int f:finishFields)
+        setOption(f,j<int(v.size())?_wtoi(v[j++].c_str()):options[f].initial,false);
     setOption(Schedule, 0, false);
     setOption(AutoPalette, 0, false);
     setOption(LinkDesktop, 0, false);
@@ -103,19 +111,21 @@ static constexpr const wchar_t *presets[] = {
     L"1\t0\t2\t1\t35\t120\t55\t24\t70", L"0\t2\t4\t0\t75\t70\t160\t24\t75"};
 wstring beforeTheme, beforeLayout;
 bool readTheme(const Keys &rows) {
-    bool full = rows.size() == 3 && rows[0] == L"LanpadTheme/2";
+    bool extended=rows.size()==3 && rows[0]==L"LanpadTheme/3";
+    bool full = extended || rows.size() == 3 && rows[0] == L"LanpadTheme/2";
     if (!full && (rows.size() != 2 || rows[0] != L"LanpadTheme/1"))
         return false;
     auto v = split(rows[1], '\t');
-    if (v.size() != size(themeFields) + 3)
+    if (v.size() != size(themeFields) + 3 + (extended ? size(finishFields) : 0))
         return false;
     int i = 0;
     for (auto &value : v) {
         if (value.empty() || value.size() > 3 || value.find_first_not_of(L"0123456789") != wstring::npos)
             return false;
         int n = _wtoi(value.c_str());
+        int field=i<3?0:i<int(size(themeFields))+3 ? themeFields[i-3]:finishFields[i-3-size(themeFields)];
         if (i < 3 ? n > (i == 2 ? 5 : 3)
-                  : n < options[themeFields[i - 3]].low || n > options[themeFields[i - 3]].high)
+                  : n < options[field].low || n > options[field].high)
             return false;
         i++;
     }

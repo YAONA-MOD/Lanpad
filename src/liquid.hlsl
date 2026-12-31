@@ -5,6 +5,7 @@ cbuffer Params : register(b0) {
     float4 light;      // pointer, focus amount, material
     float4 detail;     // target size, mix from folder to expanded glass, highlight strength
     float4 optics;
+    float4 finish; // tint, specular gain, dither, bevel depth
 };
 Texture2D underlay : register(t1);
 Texture2D backdrop : register(t0);
@@ -68,6 +69,7 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     float keyDot=dot(key,normal);
     float grazing=.14+.72*pow(abs(keyDot),4.)+.62*nearLight*max(0,dot(fromPointer,normal));
     float thickness=overlay?(light.w==4?11.:9.):panel?lerp(7.,24.,detail.z):search?7.:8.;
+    thickness*=finish.w;
     float u=saturate(depth/thickness);
     float edge=1-u;
     float rim=bell((depth-.66)/.56);
@@ -81,7 +83,7 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     if(face){
         float2 refUV=(at-normal*edge*5+cursor*3)/scene.xy;
         float3 env=backdrop.SampleLevel(linearClamp,refUV,0).rgb;
-        float a=alpha*saturate((rim*grazing*.70+inner*.078+highlight*.16+ribbon*.094+.1*edge)*light.z);
+        float a=alpha*saturate((rim*grazing*.70+inner*.078+highlight*.16+ribbon*.094+.1*edge)*light.z*finish.y);
         return float4(lerp(float3(.92,.98,1.),env,.23*edge)*a,a);
     }
     // 曲面边缘采样另一侧的背景，中心保持清澈。色散限于最外侧几像素。
@@ -124,7 +126,13 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     gloss+=ribbon*(folder?.056:.019)+bell((depth-3.)/3.)*.04*top;
     float sweep=bell((uv.x+.34*uv.y-.58-dot(cursor,float2(.51,.18)))*8);
     gloss=(gloss+.055*sweep*edge+.054*pool*edge)*liquid;
-    col+=gloss*(1-col);
+    // Reflected light inside the lower bevel stays separate from the outer glint.
+    float echo=bell((depth-thickness*(.50+.10*keyDot))/(1.22*finish.w));
+    float3 tint=finish.x==1?float3(.38,.72,1.):finish.x==2?float3(.74,.52,1.):
+                finish.x==3?float3(.35,.96,.78):float3(1.,.63,.39);
+    if(finish.x>0)col=lerp(col,tint,(.067+.10*edge+.028*pool)*(1-.45*lum));
+    col+=(gloss+.044*echo*(1-top)*(.55+pool))*finish.y*(1-col);
+    if(overlay)col*=1-.19*smoothstep(.36,.60,dot(col,float3(.22,.70,.08)))*(1-edge);
     col*=1-.09*bell((u-.54)/.26)*(1-top*.85);
     float caustic=bell((u-.73)/.22)*edge*(.10+.15*(1-top)+.11*pool);
     float spec=rim*(.115+grazing*.58+.23*keyArc)+inner*(top*.047+.04*pool)+.58*caustic;
@@ -132,6 +140,9 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     spec+=liquid*(.052*streak*(1-top)+.37*rim*catchLight+.092*sweep*inner);
     spec+=.24*fresnel+.16*light.z*rim;
     float3 pearly=lerp(float3(.95,.986,1.),saturate(reflection*1.55+.34),.32*edge);
-    col=lerp(col,pearly,saturate(spec*(.65+.30*liquid)));
+    col=lerp(col,pearly,saturate(spec*finish.y*(.65+.30*liquid)));
+    // Static screen grain without temporal noise or a noise texture.
+    float noise=frac(52.982*frac(dot(floor(pos.xy),float2(.06711056,.00583715))))-.5;
+    col+=noise*finish.z*.022;
     return float4(saturate(col)*alpha,alpha);
 }

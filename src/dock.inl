@@ -464,14 +464,15 @@ void paintBar() {
 }
 
 void moveBar(P p) {
-    int side = p.x < r.W * .15f ? 1 : p.x > r.W * .85f ? 2 : 0;
+    float leftLimit=opt[Side]==1?.19f:.15f,rightLimit=opt[Side]==2?.81f:.85f;
+    int side=p.x<r.W*leftLimit?1:p.x>r.W*rightLimit?2:0;
     bool switched = opt[Side] != side;
     opt[Side] = side;
     if (switched) {
         rebuildDock();
         if (!reduced) {
             barSettle.set(22);
-            animate(barSettle, 0, .34f, 4);
+            animate(barSettle, 0, .41f, 4);
         }
     }
     float ratio = along(p) / (side ? r.H : r.W);

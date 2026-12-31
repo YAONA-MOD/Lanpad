@@ -7,9 +7,10 @@ struct LensPass {
         Bitmap art;
         ComPtr<ID3D11RenderTargetView> rtv;
         float w = 0, h = 0;
-        array<float, 20> last{};
+        array<float, 24> last{};
         bool valid = false;
     };
+    float tint=0, gloss=1, grain=.3f, depth=1.1f;
     float material = 2, accent = 0, swell = 0, side = 0;
     float pass = .55f, bend = 1;
     Surface dock, editor, search, settings, modal, sheen, popover, flyout, sheet, prompt, spot;
@@ -39,7 +40,7 @@ struct LensPass {
         check(dev->CreateSamplerState(&sd, &sampler));
         D3D11_BUFFER_DESC bd = {};
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        bd.ByteWidth = 80;
+        bd.ByteWidth = 96;
         bd.Usage = D3D11_USAGE_DEFAULT;
         check(dev->CreateBuffer(&bd, nullptr, &params));
     }
@@ -117,7 +118,7 @@ struct LensPass {
             }
             allocate(dc, s, w, h);
         }
-        array<float, 20> uniforms = {(b.left + b.right) / 2,
+        array<float, 24> uniforms = {(b.left + b.right) / 2,
                                      (b.top + b.bottom) / 2,
                                      b.right - b.left,
                                      b.bottom - b.top,
@@ -136,7 +137,7 @@ struct LensPass {
                                      material,
                                      accent,
                                      type == 10 ? swell : 0,
-                                     type == 10 ? side : 0};
+                                     type == 10 ? side : 0,tint,gloss,grain,depth};
         if (s.valid && s.last == uniforms)
             return;
         s.valid = true;

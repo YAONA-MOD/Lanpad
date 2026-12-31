@@ -72,12 +72,12 @@ struct Transfer {
     atomic<DWORD> received{0};
     atomic<bool> cancel{false};
 };
-Bytes fetch(const wstring &path, size_t maxBytes, Transfer &state) {
+Bytes fetchHost(const wchar_t* domain,const wstring &path, size_t maxBytes, Transfer &state) {
     Http session{WinHttpOpen(L"Lanpad/Windows", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                              WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.h || !WinHttpSetTimeouts(session.h, 5000, 8000, 8000, 12000))
         return {};
-    Http host{WinHttpConnect(session.h, server, INTERNET_DEFAULT_HTTPS_PORT, 0)};
+    Http host{WinHttpConnect(session.h, domain, INTERNET_DEFAULT_HTTPS_PORT, 0)};
     if (!host.h)
         return {};
     Http req{WinHttpOpenRequest(host.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
@@ -107,6 +107,9 @@ Bytes fetch(const wstring &path, size_t maxBytes, Transfer &state) {
         state.received = DWORD(out.size());
     }
     return {};
+}
+Bytes fetch(const wstring &path, size_t maxBytes, Transfer &state){
+    return fetchHost(server,path,maxBytes,state);
 }
 bool matches(const Info &info, const Bytes &bytes) {
     return info.version && bytes.size() == info.size && hashOf(bytes) == info.digest &&

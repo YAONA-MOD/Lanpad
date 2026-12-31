@@ -115,8 +115,11 @@ void pollScan() {
     }
     applyFilters();
     for (size_t i = first; i < cat.discovered.size(); i++)
-        if (!excluded(cat.discovered[i]))
+        if (!excluded(cat.discovered[i])) {
+            if(first||cat.apps.size()>out.fresh.size())newKeys.insert(cat.discovered[i]);
             added++;
+        }
+    if(added)saveNew();
     if (added || fixed || broken != oldBroken || oldFiltered != filtered || quick || !query.empty())
         refreshVisible();
     if (reportScan && visible)

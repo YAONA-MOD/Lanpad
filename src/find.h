@@ -173,6 +173,9 @@ struct Calculator {
                 {L"in", {0, .0254}},     {L"ft", {0, .3048}}, {L"g", {1, .001}},     {L"kg", {1, 1}},
                 {L"lb", {1, .45359237}}, {L"mb", {2, 1}},     {L"gb", {2, 1024}},    {L"tb", {2, 1048576}},
                 {L"厘米", {0, .01}},     {L"米", {0, 1}},     {L"英寸", {0, .0254}}, {L"千米", {0, 1000}},
+                {L"km/h",{3,1}}, {L"m/s",{3,3.6}}, {L"mph",{3,1.609344}}, {L"公里",{0,1000}},
+                {L"毫秒",{4,.001}},{L"秒",{4,1}},{L"分钟",{4,60}},{L"小时",{4,3600}},
+                {L"ms",{4,.001}},{L"s",{4,1}},{L"min",{4,60}},{L"h",{4,3600}},
                 {L"斤", {1, .5}},        {L"公斤", {1, 1}}};
             auto split = suffix.find(L"to");
             size_t skip = 2;
@@ -409,7 +412,7 @@ struct Index {
                                                                 {L"Windows 更新", L"windowsupdate"},
                                                                 {L"已安装的应用", L"appsfeatures"},
                                                                 {L"系统设置", L""},
-                                                                {L"鼠标设置", L"mousetouchpad"},
+                                                                {L"鼠标设置", L"mousetouchpad"}, {L"任务栏", L"taskbar"}, {L"存储",L"storagesense"}, {L"通知",L"notifications"},
                                                                 {L"电源和电池", L"powersleep"}})
                     add(systemOnly && q.empty() ? 88 : score(name) - 10,
                         {name, L"系统设置", L"ms-settings:" + page, 0xe713});

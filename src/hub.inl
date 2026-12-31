@@ -4,14 +4,27 @@ static constexpr wchar_t tabIcons[] = {0xe80f, 0xe790, 0xe71d, 0xe8a9, 0xe768,
                                        0xe815, 0xe8b7, 0xe765, 0xe7f4, 0xe896};
 static constexpr UINT tabColors[] = {0x298cff, 0x905cf3, 0xef845a, 0x24a6c9, 0xf55987,
                                      0x517be2, 0x22b196, 0x8275db, 0x778ba3, 0x3397ee};
+array<Motion, size(library::sourceNames) + 1> sourceToggle;
+array<Motion, 4> cardToggle;
 void setHub(int id) {
     if (id == 14 && hub != 14) {
-        beforeTheme = themeData();
+        beforeTheme = finishData();
         beforeLayout = layoutData();
     }
     if (id == 18)
         inspectPack();
+    if (id == 21)
+        for (int i = 0; i < int(sourceToggle.size()); i++)
+            sourceToggle[i].set(i + 1 == int(sourceToggle.size()) ? float(sources.drives)
+                                                                  : float((sources.enabled >> i) & 1));
+    if (id == 26)
+        for (int i = 0; i < 4; i++)
+            cardToggle[i].set(float((desktopCard.flags >> i) & 1));
     hub = id;
+    managerText.clear();
+    managerFocus = false;
+    managerFilter = 0;
+    librarySelection.clear();
     if (hub == 15)
         loadQuality();
     demoLift.set(0);
@@ -50,15 +63,16 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   4.4.6", 112, 640, 165, 13, a * .53f, 450);
+    r.caption(L"Lanpad   5.3.0", 112, 640, 165, 13, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
     cross(761, 48, 5, .94f * a);
     static constexpr const wchar_t *extra[] = {
-        L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",      L"主题与桌面",
-        L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",  L"创意工作流",
-        L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录"};
+        L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",       L"主题与桌面",
+        L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",   L"创意工作流",
+        L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录", L"应用资料库",
+        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -96,6 +110,19 @@ void paintSettings() {
         if (action)
             r.symbol(0xe76c, 749, y, 12, a * .72f);
     };
+    auto toggleGlass = [&](float y, float u, bool hot) {
+        float progress = clamp1(u);
+        auto track = centered(724, y, 51, 29);
+        r.roundBox(track, 15, 0xffffff, (hot ? .28f : .17f) * a);
+        r.gradient(track, 15, 0x41e398, 0x13b472, progress * a, progress * a, true);
+        r.roundBox(track, 15, 0xffffff, .23f * a, .8f);
+        float stretch = reduced ? 0 : 9 * sinf(progress * 3.14159f);
+        float tx = 713 + 22 * clamp(u, -.074f, 1.074f);
+        auto pill = centered(tx, y, 23.6f + stretch, 23.6f - stretch * .19f);
+        r.roundBox(centered(tx, y + 1.6f, 24 + stretch, 24 - stretch * .19f), 12, 0x03162c, .20f * a);
+        r.gradient(pill, 12, 0xffffff, 0xe2eeff, a, a, true);
+        r.roundBox(pill, 12, 0xffffff, a * .82f, .7f);
+    };
     auto parameter = [&](int i, float y) {
         auto m = options[i];
         int v = opt[i], id = 300 + i * 2;
@@ -103,11 +130,7 @@ void paintSettings() {
         if (m.high == 1) {
             auto b = centered(724, y, 51, 29);
             bool hot = zone(id, b);
-            r.roundBox(b, 15, v ? 0x27c77d : 0xffffff, (v ? .98f : hot ? .34f : .21f) * a);
-            float u = knobs[i].value(t), stretchBy = reduced ? 0 : 8 * sinf(clamp1(u) * 3.14159f);
-            auto pill = centered(713 + 22 * u, y, 23.6f + stretchBy, 23.6f - stretchBy * .19f);
-            r.gradient(pill, 12, 0xffffff, 0xeaf4ff, a, a, true);
-            r.roundBox(pill, 12, 0xffffff, a * .82f, .7f);
+            toggleGlass(y, knobs[i].value(t), hot);
             return;
         }
         float level = float(v - m.low) / (m.high - m.low);
@@ -209,8 +232,32 @@ void paintSettings() {
         group(371, 206);
         for (int j = 0; j < 3; j++)
             parameter(j, 409 + 65.f * j);
-        group(593, 58);
-        row(253, 622, L"主题与桌面", L"预设与自定义");
+        button(253, 373, 620, 256, L"主题与桌面");
+        button(640, 645, 620, 256, L"玻璃与色彩");
+    } else if (hub == 27) {
+        caption(L"玻璃色调", 121);
+        constexpr const wchar_t *names[] = {L"本色", L"冰蓝", L"紫藤", L"薄荷", L"琥珀"};
+        constexpr UINT tones[] = {0xf1f6ff, 0x6ab5ff, 0xb497fa, 0x62e5bf, 0xffb377};
+        for (int i = 0; i < 5; i++) {
+            float x = 294 + i * 107.f;
+            auto slot = centered(x, 196, 94, 96);
+            bool hot = zone(650 + i, slot);
+            r.gradient(slot, 21, tones[i], 0x06152d, a * (hot ? .36f : .21f), a * .19f, true);
+            bool chosen = opt[Tint] == i;
+            r.roundBox(slot, 21, tones[i], a * (chosen ? .94f : .22f), chosen ? 1.8f : .8f);
+            r.circle(x, 180, 17, a, 0, tones[i]);
+            r.circle(x - 4, 175, 9, .31f * a);
+            if (chosen)
+                r.circle(x, 180, 21, .92f * a, 1.4f);
+            r.caption(names[i], x, 222, 84, 15, a, 510);
+        }
+        group(271, 210);
+        for (int i = 0; i < 3; i++)
+            parameter(Gloss + i, 309 + 67.f * i);
+        group(502, 62);
+        row(253, 533, L"保存或分享主题", L"含布局与动效");
+        button(655, 509, 617, 526, L"还原玻璃参数");
+
     } else if (hub == 2) {
         caption(L"图标材质", 123);
         materials(169);
@@ -231,8 +278,27 @@ void paintSettings() {
         parameter(Dock, 462);
         group(509, 62);
         row(255, 540, L"动态 Dock", L"位置与放大");
-        caption(L"可独立显示在桌面底部，或靠近屏幕下沿时唤起。", 610);
-        button(2, 509, 602, 527, L"新建文件夹");
+        button(2, 373, 613, 256, L"新建文件夹");
+        button(641, 645, 613, 256, L"桌面小组件");
+    } else if (hub == 26) {
+        caption(L"在桌面显示一张可拖动的卡片。关闭全部项目即可隐藏。", 119);
+        group(144, 232);
+        constexpr const wchar_t *titles[] = {L"时间与日期", L"本周日历", L"CPU 与内存", L"当前天气"};
+        for (int i = 0; i < 4; i++) {
+            float y = 174 + i * 57.f;
+            bool hot = zone(660 + i, centered(509, y, 516, 52));
+            if (hot)
+                r.roundBox(centered(509, y, 516, 52), 14, 0xffffff, .09f * a);
+            r.caption(titles[i], 265, y, 336, 17, a, 490, 0xffffff, -1);
+            toggleGlass(y, cardToggle[i].value(t), hot);
+        }
+        button(664, 309, 421, 126, L"上一城市");
+        r.caption(DesktopCard::cities[desktopCard.city].name, 509, 421, 203, 19, a, 600);
+        button(665, 709, 421, 126, L"下一城市");
+        caption(L"仅开启天气后，才会发送所选城市坐标。不会获取设备位置。", 477);
+        caption(L"天气由 Open-Meteo 提供，免费服务仅供非商业使用。", 508);
+        button(666, 373, 584, 256, L"恢复默认位置");
+        button(667, 645, 584, 256, L"天气数据使用条款");
     } else if (hub == 4) {
         caption(L"交互动效", 124);
         modes(170);
@@ -259,7 +325,7 @@ void paintSettings() {
         caption(L"长按或按住 Shift 拖动应用。横向轻扫可切换页面。", 380);
     } else if (hub == 6) {
         group(112, 125);
-        parameter(Dock, 145);
+        row(600, 145, L"应用资料库", L"搜索与批量管理");
         row(223, 201, L"管理收藏", to_wstring(pins.size()));
         group(260, 386);
         row(550, 293, L"应用来源与筛选");
@@ -271,6 +337,8 @@ void paintSettings() {
         row(224, 505, L"重复与旧版本");
         row(221, 558, L"智能整理预览");
         row(9, 611, L"撤销整理", L"Ctrl + Z");
+    } else if (hub == 24 || hub == 25) {
+        paintManager(a, zone, button, group, caption);
     } else if (hub == 21) {
         caption(L"后台查找本地磁盘上的应用。可在「自动隐藏的应用」中恢复入口。", 117);
         group(144, 400);
@@ -284,11 +352,15 @@ void paintSettings() {
                       0xffffff, -1);
             if (disks)
                 r.caption(driveProgress(), 678, y, 216, 14, a * .75f, 450, 0xffffff, 1);
-            r.roundBox(centered(724, y, 51, 29), 15, on ? 0x27c77d : 0xffffff, a * (on ? .98f : .21f));
-            r.circle(on ? 735 : 713, y, 11.7f, a);
+            auto &spring = sourceToggle[i];
+            if (spring.to != float(on))
+                animate(spring, float(on), .35f, 4);
+            toggleGlass(y, spring.value(t), ui.hover == 560 + i);
         }
-        group(559, 62);
-        row(552, 590, L"自定义应用目录", to_wstring(sources.dirs.size()));
+        button(552, 372, 579, 254, L"自定义目录 · " + to_wstring(sources.dirs.size()));
+        button(602, 644, 579, 254, L"排除目录 · " + to_wstring(sources.omitted.size()));
+        if (sources.drives)
+            button(601, 509, 630, 524, pausedWalk ? L"继续扫描" : L"暂停扫描与监听", pausedWalk);
     } else if (hub == 7) {
         group(120, 205);
         const wchar_t *labels[] = {L"唤起启动台", L"独立搜索", L"智能整理"};
@@ -496,6 +568,10 @@ void paintSettings() {
             if (hub == 23) {
                 row(500 + j, y, k.size() > 36 ? L"…" + k.substr(k.size() - 35) : k, L"移除目录");
             } else if (hub == 22) {
+                if (stacked.contains(k)) {
+                    row(500 + j, y, displayName(k), L"其他版本 · 恢复");
+                    continue;
+                }
                 if (folded.contains(k)) {
                     row(500 + j, y, cat.name(k), L"重复入口 · 恢复");
                     continue;
@@ -533,7 +609,7 @@ void setOption(int i, int v, bool saveNow = true) {
             if (reduced)
                 knobs[i].set(float(opt[i]));
             else
-                animate(knobs[i], float(opt[i]), .28f, 4);
+                animate(knobs[i], float(opt[i]), .35f, 4);
         }
         if (i >= Bounce && i <= Zoom && !reduced) {
             demoLift.set(1.7f);
@@ -598,6 +674,52 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
+    if (id == 667) {
+        if (!test)
+            ShellExecuteW(win, L"open", L"https://open-meteo.com/en/terms", nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    if (id >= 660 && id <= 666) {
+        if (id < 664) {
+            int n = id - 660;
+            desktopCard.flags ^= 1 << n;
+            animate(cardToggle[n], float((desktopCard.flags >> n) & 1), .35f, 4);
+        } else if (id < 666) {
+            constexpr int count = int(size(DesktopCard::cities));
+            desktopCard.city = (desktopCard.city + count + (id == 664 ? -1 : 1)) % count;
+        } else {
+            desktopCard.positioned = false;
+            desktopCard.x = desktopCard.y = 0;
+        }
+        if (id >= 663 && id <= 665) {
+            desktopCard.pending = -1;
+            desktopCard.weather.clear();
+            desktopCard.due = id == 663 ? 0 : GetTickCount64() + 1300;
+        }
+        if (!test) {
+            desktopCard.show();
+            desktopCard.save();
+        }
+        return;
+    }
+    if (id == 640 || id == 641) {
+        setHub(id == 640 ? 27 : 26);
+        return;
+    }
+    if (id >= 650 && id <= 654) {
+        setOption(Tint, id - 650);
+        return;
+    }
+    if (id == 655) {
+        for (auto f : finishFields)
+            setOption(f, options[f].initial, false);
+        tuning(true);
+        return;
+    }
+    if ((id >= 600 && id < 640) || (id >= 670 && id < 677)) {
+        managerAction(id);
+        return;
+    }
     if (id == 568) {
         auto next = sources;
         next.drives = !next.drives;
@@ -698,7 +820,7 @@ void hubAction(int id) {
         return;
     }
     if (id >= 263 && id <= 265) {
-        myThemes[id - 263] = themeData();
+        myThemes[id - 263] = finishData();
         saveThemes();
         notice(L"已保存当前主题");
         return;
@@ -801,7 +923,7 @@ void hubAction(int id) {
         notice(L"已恢复初始外观、布局参数和交互偏好");
         break;
     case 226:
-        setHub(hub == 23 ? 21 : section(hub));
+        setHub(hub == 23 || hub == 25 ? 21 : section(hub));
         break;
     case 221:
         setHub(10);

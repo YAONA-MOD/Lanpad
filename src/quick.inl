@@ -47,7 +47,7 @@ void fitQuick(bool finalSize = false) {
         if (reduced || !quickHeight.to)
             quickHeight.set(height);
         else if (height != quickHeight.to)
-            animate(quickHeight, height, .235f, 1);
+            animate(quickHeight, height, .325f, 4);
         resizeAtRest = quickHeight.active(t);
     }
     if (!quick || test || !win || !visible)
@@ -57,7 +57,7 @@ void fitQuick(bool finalSize = false) {
         return;
     auto b = mi.rcMonitor;
     int w = int(800 * r.unit + .5f),
-        h = int((max(spotBox().bottom, quickHeight.value(t)) + 6) * r.unit + .5f);
+        h = int((max(spotBox().bottom, quickHeight.value(t)) + (quickHeight.active(t)?abs(quickHeight.from-quickHeight.to)*.1f:0) + 6) * r.unit + .5f);
     int y = b.top + int((r.H - 910) * r.unit * .43f);
     quickOffset = {cx() - 400, 32};
     // SetWindowPos 同步派发消息，保留当前动画帧的统一时间。
@@ -69,6 +69,7 @@ void fitQuick(bool finalSize = false) {
 static constexpr UINT_PTR caretTimer = 83;
 bool caretActive = false, caretLit = false, resetBlink = true;
 int imeCursor = -1;
+#include "textedit.inl"
 bool searchEditing() const {
     return !desktopBar && !ui.active() && !arranging && opened.empty() && opening.to &&
            (quick || focus.to || !query.empty() || !composition.empty());
@@ -90,10 +91,12 @@ void syncCaret() {
 }
 struct SearchLine {
     IDWriteTextLayout *layout;
-    float origin, caret, underline, end;
+    float origin, caret, underline, end, selectLeft, selectRight;
 };
 SearchLine searchLine(float left, float right, int size) {
-    auto value = query + composition;
+    auto [a,b]=rangeText();
+    auto pos=composition.empty()?insertion():a;
+    auto value=composition.empty()?query:query.substr(0,a)+composition+query.substr(b);
     // Shape the whole line once, including trailing spaces and UTF-16 clusters.
     auto layout = r.layout(value, 8192, size * 2, size, quick ? 500 : 400);
     DWRITE_TEXT_METRICS m{};
@@ -107,9 +110,9 @@ SearchLine searchLine(float left, float right, int size) {
         DWRITE_HIT_TEST_METRICS hit{};
         return SUCCEEDED(layout->HitTestTextPosition(UINT32(pos), FALSE, &x, &y, &hit)) ? x - m.left : width;
     };
-    float cursor = composition.empty() || imeCursor < 0 ? width : advance(query.size() + imeCursor);
+    float cursor=advance(pos+(composition.empty()?0:imeCursor<0?composition.size():min<size_t>(imeCursor,composition.size())));
     start -= max(0.f, start + cursor - right + 5);
-    return {layout, start - m.left, start + cursor, start + advance(query.size()), start + width};
+    return {layout,start-m.left,start+cursor,start+advance(pos),start+advance(pos+composition.size()),start+advance(a),start+advance(b)};
 }
 void paintCaret(float x, float y, float height) {
     if (caretLit)
@@ -119,11 +122,13 @@ void paintSearch(float left, float right, float y, int size) {
     auto line = searchLine(left, right, size);
     auto dc = r.dc.Get();
     dc->PushAxisAlignedClip(RectF(left - 2, y - size, right, y + size), D2D1_ANTIALIAS_MODE_ALIASED);
+    if(composition.empty() && line.selectLeft!=line.selectRight)
+        r.roundBox(RectF(min(line.selectLeft,line.selectRight),y-size*.61f,max(line.selectLeft,line.selectRight),y+size*.67f),3,0x439aff,.66f);
     dc->DrawTextLayout({line.origin, y - size}, line.layout, r.color(0xffffff, 1),
                        D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
     if (!composition.empty())
         r.line(line.underline, y + size * .77f, line.end, y + size * .77f, 1, .8f);
-    paintCaret(line.caret + (line.caret == line.end ? 2.5f : 0.f), y + .5f, size * 1.10f);
+    paintCaret(line.caret + (insertion()==query.size() && composition.empty() ? 2.5f : 0.f), y + .5f, size * 1.10f);
     dc->PopAxisAlignedClip();
 }
 void drawQuick() {

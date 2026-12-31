@@ -70,8 +70,8 @@ float rowAlpha(int i, bool child = false) const {
         return chromeAlpha(m);
     if (!m.to)
         return chromeAlpha(m) * (ui.settings() ? smooth((m.value(t) - .39f) / .53f) : 1.f);
-    double stagger = ui.settings() ? .031 : .013;
-    return chromeAlpha(m) * out(float(t - m.start - (ui.settings() ? .065 : .019) - stagger * i) / .155f);
+    double stagger = ui.settings() ? .032 : .030;
+    return chromeAlpha(m) * out(float(t - m.start - (ui.settings() ? .065 : .019) - stagger * min(i,6)) / .165f);
 }
 float rise(int i, bool child = false) const {
     if (reduced)
@@ -124,7 +124,7 @@ void paintList(bool sub) {
             r.icon(cat.apps.at(ui.key), 34, 34, 35, a);
         r.caption(title, 63, 25, width - 82, 16, a, 600, 0xffffff, -1);
         wstring note = group            ? to_wstring(folderView.at(ui.key).size()) + L" 个应用"
-                       : ui.key.empty() ? L"版本 4.4.6"
+                       : ui.key.empty() ? L"版本 5.3.0"
 
                        : cat.apps.at(ui.key).packaged ? L"打包应用"
                                                       : library::category(title);
@@ -343,7 +343,7 @@ void closeChrome(bool immediate = false) {
         KillTimer(win, 25);
     if (ui.kind == Pop::Name)
         composition.clear();
-    if (ui.settings() && ui.pressed >= 400)
+    if (ui.settings() && ui.pressed >= 400 && ui.pressed<400+OptionCount)
         tuning(true);
     recording = -1;
     ui.pressed = 0;
@@ -376,7 +376,7 @@ void beginChrome(Pop which, P pivot) {
     ui.anchor = pivot;
     ui.entered = t;
     invalidateLayer(.26f);
-    animate(ui.open, 1, ui.settings() ? .445f : ui.dialog() ? .34f : .277f, 4);
+    animate(ui.open, 1, ui.settings() ? .445f : ui.dialog() ? .36f : .355f, 4);
 }
 void openSettings() {
     if (arranging)
@@ -730,7 +730,9 @@ void runCommand(int id) {
         return;
     }
     if (id == 3) {
-        driveRequested = true;
+        firstWalk=false;pausedWalk=false;
+        if(driveScan)driveScan->paused=false;
+        driveRequested = !fullWalk || !driveScan;
         scanAsync(true);
         return;
     }
@@ -771,6 +773,7 @@ void dismissChild() {
     ui.keyFocus = 7;
 }
 void editChrome(wchar_t ch) {
+    if(ui.settings()&&hub==24){editManager(ch);return;}
     if (ui.kind != Pop::Name || !ui.open.to)
         return;
     if (ch != 8 && ch < 32)
@@ -790,12 +793,13 @@ void editChrome(wchar_t ch) {
         ui.name += ch;
 }
 void chromeKey(UINT vk) {
+    if(ui.settings()&&hub==24&&vk==VK_ESCAPE&&!managerText.empty()){editManager(0);managerText.clear();return;}
     if (recording >= 0) {
         setBinding(vk);
         return;
     }
     if (ui.settings() && hub >= 10 && vk == VK_ESCAPE) {
-        setHub(hub == 23 ? 21 : section(hub));
+        setHub(hub == 23 || hub==25 ? 21 : section(hub));
         return;
     }
     if (ui.settings() && ui.keyFocus >= 400 && ui.keyFocus < 400 + OptionCount &&

@@ -75,13 +75,23 @@ void trackPeek(P p) {
     if (!peekKey.empty() && k != peekKey)
         SetTimer(win, 74, 360, nullptr);
 }
+static constexpr int peekActions[] = {0, 1, 2, 3, 4, 7, 8, 5};
+static RECT halfWork(RECT area, bool right) {
+    LONG middle = area.left + (area.right - area.left) / 2;
+    if (right)
+        area.left = middle;
+    else
+        area.right = middle;
+    return area;
+}
 int peekHit(P p) const {
     auto b = peekBox();
     if (peekKey.empty() || !inside(b, p))
         return -1;
     if (p.y < b.bottom - 48)
         return 2;
-    return clamp(int((p.x - b.left - 6) / 51), 0, 5);
+    int part = clamp(int((p.x - b.left - 6) / 38.25f), 0, 7);
+    return peekActions[part];
 }
 void switchWindow(WindowRef ref, int action) {
     if (test || !alive(ref))
@@ -94,7 +104,16 @@ void switchWindow(WindowRef ref, int action) {
     } else if (action == 3 || toggle)
         ShowWindowAsync(h, SW_MINIMIZE);
     else {
-        if (action == 4)
+        if (action == 7 || action == 8) {
+            MONITORINFO mi = {sizeof(mi)};
+            if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
+                return;
+            auto dest = halfWork(mi.rcWork, action == 8);
+            if (IsIconic(h) || IsZoomed(h))
+                ShowWindowAsync(h, SW_RESTORE);
+            SetWindowPos(h, nullptr, dest.left, dest.top, dest.right - dest.left, dest.bottom - dest.top,
+                         SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE);
+        } else if (action == 4)
             ShowWindowAsync(h, IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE);
         else if (IsIconic(h))
             ShowWindowAsync(h, SW_RESTORE);
@@ -186,12 +205,12 @@ void paintPeek() {
     } else
         r.caption(L"此窗口没有可用的预览", x, y - 8, 274, 16, .72f * u);
     const wchar_t *labels[] = {L"上个", L"下个", L"切换", L"最小", IsZoomed(ref.h) ? L"还原" : L"最大",
-                               L"关闭"};
-    for (int i = 0; i < 6; i++) {
-        float xx = x + (i - 2.5f) * 51;
-        if (peekHit(mouse) == i)
-            r.roundBox(centered(xx, y + 98, 47, 33), 11, i == 5 ? 0xff544e : 0xffffff,
-                       (i == 5 ? .87f : .17f) * u);
-        r.caption(labels[i], xx, y + 98, 48, 14, (v.size() == 1 && i < 2 ? .36f : 1.f) * u, 500);
+                               L"左半", L"右半", L"关闭"};
+    for (int i = 0; i < 8; i++) {
+        float xx = x + (i - 3.5f) * 38.25f;
+        if (peekHit(mouse) == peekActions[i])
+            r.roundBox(centered(xx, y + 98, 37, 33), 11, i == 7 ? 0xff544e : 0xffffff,
+                       (i == 7 ? .87f : .17f) * u);
+        r.caption(labels[i], xx, y + 98, 38, 13, (v.size() == 1 && i < 2 ? .36f : 1.f) * u, 500);
     }
 }

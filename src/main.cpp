@@ -35,9 +35,12 @@ struct Grid {
 };
 #include "online.h"
 #include "apply.h"
+#include "widget.h"
 struct Pad {
+    DesktopCard desktopCard;
     HWND win = nullptr;
 #include "features.inl"
+#include "manager.inl"
 #include "personal.inl"
 #include "flows.inl"
 #include "dock.inl"
@@ -303,6 +306,8 @@ struct Pad {
         r.blurReady = false;
         opened.clear();
         query.clear();
+        positionText(0);
+        selectingText=false;
         composition.clear();
 
         buildViews();
@@ -386,7 +391,7 @@ struct Pad {
             opened = key;
             origin = p;
             float h = hover[key].value(t), pressV = press[key].value(t);
-            startSize = grid(false).size * (1 + (reduced ? 0 : .067f * h - .102f * pressV));
+            startSize = grid(false).size * (1 + (reduced ? 0 : .067f * h - .043f * pressV));
             previewY = -11 - (reduced ? 0 : 4 * h);
             fp.set(0);
         }
@@ -438,7 +443,7 @@ struct Pad {
             labelAlpha *= 1 - smooth(phase * 3);
             alpha *= 1 - smooth((phase - .45f) / .55f);
         }
-        float f = 1 + (reduced ? 0 : hoverV * opt[Zoom] * .01057f - pressed * .114f + .094f * lift);
+        float f = 1 + (reduced ? 0 : hoverV * opt[Zoom] * .01057f - pressed * .043f + .094f * lift);
         if (moving && dragKey == k && !ghost)
             alpha *= .22f;
         float size = g.size * f, iy = -11 - hoverV * (reduced ? 0 : 4);
@@ -513,6 +518,11 @@ struct Pad {
             dc->DrawBitmap(r.liquid.sheen.art.Get(), &box, clamp1(alpha * (h + lift)),
                            D2D1_INTERPOLATION_MODE_LINEAR, nullptr, proj);
         drawStatus(k, size * .406f, iy - size * .406f, size, alpha);
+        if(newKeys.contains(k)&&!arranging){
+            r.circle(-size*.42f,iy+size*.42f,6,alpha*.94f,0,0x0e3057);
+            r.circle(-size*.42f,iy+size*.42f,4.6f,alpha,0,0x43b5ff);
+            r.circle(-size*.42f-1,iy+size*.42f-1.4f,1.7f,alpha*.66f);
+        }
         dc->SetTransform(Mat::Scale(factor, factor) * Mat::Translation(p.x, p.y) * prev);
         int width = int(g.pitch - 25);
         float y = g.size * .5f + 8.5f;
@@ -636,6 +646,7 @@ struct Pad {
                 int band = clamp(int(radius * 4.3f), 0, 4);
                 float v = lerp(bloom[band].value(t), bloom[min(4, band + 1)].value(t),
                                clamp1(radius * 4.3f - band));
+                v=min(1.077f,v);
                 float shift = 1 - v;
                 float depth = 1 / (1 + shift * (.105f + .074f * radius));
                 p.x -= (.244f + .076f * radius) * (q.x - cx()) * shift;
@@ -647,6 +658,12 @@ struct Pad {
                     v = 1;
                 }
                 a *= out(clamp1(v) * 1.65f);
+            }
+            if(!reduced && !sub && !moving && page.active(t)){
+                float speed=clamp(page.state(t).second*.052f,-1.f,1.f);
+                float row=(i%cap)/g.cols-(g.rows-1)*.5f;
+                p.x+=speed*min(2.6f,abs(row))*6.f;
+                scale*=1-.021f*abs(speed);
             }
             float labelAlpha = 1;
             if (sub) {
@@ -913,6 +930,8 @@ struct Pad {
             wakeUntil = max(wakeUntil, t + .04);
         ++r.drawStamp;
         r.mipBudget = !win ? 64 : r.refreshHz >= 120 ? 1 : r.refreshHz >= 80 ? 2 : 3;
+        r.liquid.tint=float(opt[Tint]);r.liquid.gloss=opt[Gloss]*.01f;
+        r.liquid.grain=opt[Grain]*.01f;r.liquid.depth=opt[Depth]*.01f;
         r.liquid.material = float(opt[Material]);
         r.liquid.pass = opt[LightPass] * .01f;
         r.liquid.bend = opt[Refraction] * .01f;
@@ -1037,24 +1056,15 @@ struct Pad {
             opened.clear();
             clearHover();
         }
-        if (c == 8) {
-            if (!query.empty()) {
-                wchar_t last = query.back();
-                query.pop_back();
-                if (last >= 0xdc00 && last <= 0xdfff && !query.empty())
-                    query.pop_back();
-            }
-        } else if (c >= 32 && c != 127 && query.size() < 80)
-            query += c;
-        search();
-        if (!quick && query.empty() && c == 8)
-            animate(focus, 1, .24f);
+        if(c==8)insertText({},-1);
+        else if(c>=32 && c!=127)insertText(wstring(1,c));
     }
     void back() {
         if (inFolder())
             closeFolder();
         else if (!query.empty()) {
             query.clear();
+            positionText(0);
             search();
         } else
             hide();
@@ -1082,6 +1092,7 @@ struct Pad {
             chromeKey(vk);
             return;
         }
+        if(editSearch(vk,GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0))return;
         if (vk == VK_TAB && searching() && !query.empty() && !inFolder()) {
             changeGroup((resultGroup + (GetKeyState(VK_SHIFT) < 0 ? 4 : 1)) % 5);
             return;
@@ -1168,10 +1179,7 @@ struct Pad {
                         folder.set(0);
                         opened.clear();
                     }
-                    for (int i = 0; i < 80 && s[i] && query.size() < 80; i++)
-                        if (s[i] >= 32)
-                            query += s[i];
-                    search();
+                    insertText(wstring(s,wcsnlen_s(s,min<size_t>(256,GlobalSize(h)/sizeof(wchar_t)))));
                     GlobalUnlock(h);
                 }
             }
@@ -1331,9 +1339,14 @@ struct Pad {
         }
         if (!sub && inside(searchBox(), p)) {
             resetBlink = true;
-            if (p.x > searchBox().right - 44) {
+            if (!quick && p.x > searchBox().right - 44) {
                 query.clear();
+                positionText(0);
                 search();
+            } else if(composition.empty()) {
+                pickCaret(p,GetKeyState(VK_SHIFT)<0);
+                selectingText=true;
+                if(win&&!finger)SetCapture(win);
             }
             animate(focus, 1, .24f);
             return;
@@ -1378,7 +1391,7 @@ struct Pad {
         lastDrag = t;
         if (down >= 0) {
             dragKey = list(sub)[down];
-            animate(press[dragKey], 1, .115f, 1);
+            animate(press[dragKey], 1, .15f, 1);
             if (win && !test && !searching() && !arranging)
                 SetTimer(win, 72, 485, nullptr);
         }
@@ -1387,6 +1400,7 @@ struct Pad {
             SetCapture(win);
     }
     void pointerMove(P p) {
+        if(selectingText){pickCaret(p,true);return;}
         if (!photoPath.empty())
             return;
         if (barMoving) {
@@ -1522,6 +1536,7 @@ struct Pad {
         }
     }
     void cancelPointer(bool returnHome = true) {
+        selectingText=false;
         if (win)
             KillTimer(win, 72);
         barMoving = false;
@@ -1550,7 +1565,7 @@ struct Pad {
             }
         }
         if (!dragKey.empty())
-            animate(press[dragKey], 0, .295f, 4);
+            animate(press[dragKey], 0, .32f, 4);
         if (swiping)
             gotoPage(int(round(pager(inFolder()).value(t))));
         swiping = moving = captured = false;
@@ -1560,6 +1575,7 @@ struct Pad {
             ReleaseCapture();
     }
     void pointerUp(P p) {
+        if(selectingText){selectingText=false;if(win&&GetCapture()==win)ReleaseCapture();return;}
         if (peekPressed >= 0) {
             auto action = peekPressed;
             peekPressed = -1;
@@ -1960,6 +1976,7 @@ struct Pad {
             wakeUntil = max(wakeUntil, t + .1);
             return 0;
         case WM_DESTROY:
+            desktopCard.close();
             download.cancel = true;
             stopDrives();
             unmirror();
@@ -2087,7 +2104,9 @@ struct Pad {
                 SetTimer(win, 85, 2000, nullptr);
             return DefWindowProcW(win, msg, w, l);
         case WM_TIMER:
+            if(w==91){collectChanges();return 0;}
             if (w == 85) {
+                watch.reset();firstWalk=false;
                 KillTimer(win, 85);
                 driveRequested = sources.drives;
                 if (scanning.valid())
@@ -2262,6 +2281,7 @@ struct Pad {
             pointerUp(point());
             break;
         case WM_CAPTURECHANGED:
+            selectingText=false;
             ui.pressed = 0;
             if (barMoving || captured || !dockDown.empty() || scrubbingPages)
                 cancelPointer();
@@ -2524,7 +2544,7 @@ int verify() {
     int hdCount = 0;
     for (auto &[id, a] : c.apps) {
         error_code ec;
-        if (fs::file_size(glass::cache(a), ec) == 256 * 256 * 4)
+        if (fs::file_size(glass::cache(a), ec) <= 256 * 256 * 4 && !ec)
             hdCount++;
     }
     log << "256px cache files " << hdCount << endl;
@@ -2839,6 +2859,7 @@ int verify() {
 #include "verify36.inl"
 #include "verify43.inl"
 #include "verify44.inl"
+#include "verify53.inl"
     auto original = dataDir;
     dataDir = outDir / L"roundtrip";
     fs::create_directories(dataDir);
@@ -3231,6 +3252,7 @@ int run(HINSTANCE instance, wstring args) {
         DestroyWindow(win);
         return 0;
     }
+    pad.desktopCard.load();
     pad.updatePrefs.load();
     pad.updateToggle.set(float(pad.updatePrefs.enabled));
     pad.scanAsync(false);
@@ -3238,7 +3260,7 @@ int run(HINSTANCE instance, wstring args) {
     SetTimer(win, 60, 180000, nullptr);
     if (args != L"--tray")
         pad.show();
-    else
+    else if (!pad.opt[Pad::Energy])
         pad.warm();
     pad.scheduleBar();
     SetTimer(win, 75, 60000, nullptr);

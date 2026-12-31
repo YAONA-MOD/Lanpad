@@ -31,6 +31,7 @@ enum Options {
     LocalAI,
     Content,
     UsageRank,
+    Tint, Gloss, Grain, Depth,
     OptionCount
 };
 struct Option {
@@ -48,7 +49,8 @@ static constexpr Option options[] = {
     {L"图标尺寸", 40, 66, 2, 52},    {L"放大幅度", 0, 80, 5, 50},     {L"位置", 0, 2, 1, 1},
     {L"跟随系统明暗", 0, 1, 1, 0},   {L"停靠边缘", 0, 2, 1, 0},       {L"壁纸取色", 0, 1, 1, 0},
     {L"昼夜切换", 0, 1, 1, 0},       {L"本地 AI 超分", 0, 1, 1, 0},   {L"正文搜索", 0, 1, 1, 0},
-    {L"分时排序", 0, 1, 1, 0}};
+    {L"分时排序", 0, 1, 1, 0},
+    {L"色调",0,4,1,0},{L"边缘高光",20,160,10,100},{L"细腻颗粒",0,100,5,30},{L"玻璃厚度",60,160,10,110}};
 static array<int, OptionCount> defaults() {
     array<int, OptionCount> a{};
     for (int i = 0; i < OptionCount; i++)
@@ -150,6 +152,7 @@ void saveShared() {
 }
 void loadShared() {
     sources.load();
+    for(auto &k:lines(dataDir/L"new-apps.tsv"))if(cat.apps.contains(k))newKeys.insert(k);
     auto configured = lines(dataDir / L"project.txt");
     if (!configured.empty())
         projectDir = configured.front();
@@ -301,6 +304,7 @@ void applyFilters() {
     }
     for (auto &group : alternatives)
         foldAlternatives(group);
+    buildFamilies();
 }
 bool changeSources(library::Sources next, bool rescan = false) {
     if (!test && !next.save()) {
@@ -308,9 +312,10 @@ bool changeSources(library::Sources next, bool rescan = false) {
         return false;
     }
     auto previouslyFiltered = filtered;
-    bool changedDisks = sources.drives != next.drives;
+    bool changedDisks = sources.drives != next.drives || sources.omitted!=next.omitted;
     sources = move(next);
     if (changedDisks) {
+        watch.reset();pausedWalk=false;firstWalk=false;changedPaths={};syncWatcher();
         if (driveScan)
             driveScan->worker.request_stop();
         driveRequested = sources.drives;
@@ -375,6 +380,7 @@ void conceal(const wstring &k, bool hideItem) {
     notice(hideItem ? L"已隐藏，可在设置的「应用管理」中恢复" : L"已恢复显示");
 }
 void recordLaunch(const wstring &k) {
+    if(newKeys.erase(k))saveNew();
     erase(recent, k);
     recent.insert(recent.begin(), k);
     if (recent.size() > 20)
@@ -524,7 +530,7 @@ void transfer(bool exporting, bool appearance = false) {
         if (appearance) {
             error_code ec;
             if (exporting)
-                notice(atomicWrite(dest, L"LanpadTheme/2\n" + themeData() + L"\n" + layoutData() + L"\n")
+                notice(atomicWrite(dest, L"LanpadTheme/3\n" + finishData() + L"\n" + layoutData() + L"\n")
                            ? L"主题已导出"
                            : L"无法保存主题");
             else
@@ -540,7 +546,7 @@ void transfer(bool exporting, bool appearance = false) {
 }
 wstring projectDir;
 bool rescanProject = false;
-void pickDirectory(bool clear, bool apps = false) {
+void pickDirectory(bool clear, bool apps = false, bool exclude=false) {
     if (test)
         return;
     wstring path;
@@ -549,7 +555,7 @@ void pickDirectory(bool clear, bool apps = false) {
         if (FAILED(
                 CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
             return;
-        dialog->SetTitle(apps ? L"选择应用目录 · 扫描本级和下两级目录" : L"选择本地项目目录 · 仅索引名称和路径");
+        dialog->SetTitle(exclude?L"全盘扫描时跳过该目录":apps ? L"选择应用目录 · 扫描本级和下两级目录" : L"选择本地项目目录 · 仅索引名称和路径");
         dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
         menu = true;
         SetWindowPos(win, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
@@ -571,6 +577,12 @@ void pickDirectory(bool clear, bool apps = false) {
     }
     if (apps) {
         auto next = sources;
+        if(exclude){
+            if(find(next.omitted.begin(),next.omitted.end(),path)==next.omitted.end()){
+                next.omitted.push_back(path);changeSources(move(next));
+            }
+            return;
+        }
         if (any_of(next.dirs.begin(), next.dirs.end(), [&](auto &d) { return lower(d) == lower(path); })) {
             notice(L"已添加此目录");
             return;
