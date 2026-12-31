@@ -19,12 +19,12 @@ sums = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
 if not re.search(rf"^{digest} +\*?Lanpad-Setup\.exe$", sums, re.M | re.I):
     raise SystemExit("Installer does not match the published SHA256SUMS.txt")
 
-# Legacy clients can only verify the frozen 4.4.3 bridge. All later releases
-# must leave both original URLs in place and publish exclusively under v2/.
-bridge = version == "4.4.3"
+# Legacy clients can only verify the frozen 4.4.4 bridge. All later releases
+# must leave both original URLs in place and publish exclusively under v3/.
+bridge = version == "4.4.4"
 major, minor, patch = map(int, version.split("."))
 code = major * 10000 + minor * 100 + patch
-if code < 40403:
+if code < 40404:
     raise SystemExit("Refusing to overwrite the legacy update channel")
 
 
@@ -41,12 +41,14 @@ def read_channel(folder, asset, manifest):
     return package, feed
 
 
-package, feed = read_channel(output, "Lanpad-v2.lpu" if bridge else "Lanpad.lpu",
-                             "stable-v2.bin" if bridge else None)
+package, feed = read_channel(output, "Lanpad.lpu", "stable.bin")
+tracks = [("v3/", package, feed)]
 if bridge:
-    legacy, old_feed = read_channel(output / "legacy", "Lanpad.lpu", "stable-legacy.bin")
-    if package[:-64] != legacy[:-64] or package == legacy:
-        raise SystemExit("Expected identical payloads with separate signatures")
+    for folder, prefix in [("v2", "v2/"), ("legacy", "")]:
+        older, old_feed = read_channel(output / folder, f"Lanpad-{folder}.lpu", f"stable-{folder}.bin")
+        if package[:-64] != older[:-64] or package == older:
+            raise SystemExit("Bridge payload mismatch")
+        tracks.append((prefix, older, old_feed))
 
 local = "./download/Lanpad-Setup.exe"
 remote = "https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"
@@ -66,9 +68,8 @@ with ZipFile(bundle, "w", compression=ZIP_DEFLATED, compresslevel=8) as z:
     z.writestr("index.html", html)
     for name in assets:
         z.write(web / name, name)
-    z.writestr(f"updates/windows-x64/v2/Lanpad-{version}.lpu", package)
-    if bridge:
-        z.writestr(f"updates/windows-x64/Lanpad-{version}.lpu", legacy)
+    for prefix, payload, _ in tracks:
+        z.writestr(f"updates/windows-x64/{prefix}Lanpad-{version}.lpu", payload)
     z.writestr("download/Lanpad-Setup.exe", exe)
     z.writestr("download/SHA256SUMS.txt", f"{digest}  Lanpad-Setup.exe\n")
     z.writestr("download/index.html", f"""<!doctype html>
@@ -81,7 +82,6 @@ with ZipFile(bundle, "w", compression=ZIP_DEFLATED, compresslevel=8) as z:
 <div class="actions"><a class="pill download" href="./Lanpad-Setup.exe?v={version}" download>重新下载</a>
 <a class="pill watch" href="../#install">安装指南</a></div><a href="./SHA256SUMS.txt">查看 SHA-256 校验值</a>
 </div></main></body></html>""")
-    z.writestr("updates/windows-x64/v2/stable.bin", feed)
-    if bridge:
-        z.writestr("updates/windows-x64/stable.bin", old_feed)
+    for prefix, _, manifest in tracks:
+        z.writestr(f"updates/windows-x64/{prefix}stable.bin", manifest)
 print(bundle.name, version, digest)

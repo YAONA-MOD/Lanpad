@@ -6,7 +6,7 @@
 #pragma comment(lib, "winhttp.lib")
 namespace release {
 constexpr wchar_t server[] = L"lanpad.yhclai.cn";
-constexpr wchar_t channel[] = L"/updates/windows-x64/v2/stable.bin";
+constexpr wchar_t channel[] = L"/updates/windows-x64/v3/stable.bin";
 constexpr size_t limit = 64 * 1024 * 1024;
 struct Info {
     DWORD version = 0, size = 0;
@@ -17,7 +17,7 @@ wstring label(DWORD v) {
     return to_wstring(v / 10000) + L"." + to_wstring(v / 100 % 100) + L"." + to_wstring(v % 100);
 }
 wstring package(DWORD v) {
-    return L"/updates/windows-x64/v2/Lanpad-" + label(v) + L".lpu";
+    return L"/updates/windows-x64/v3/Lanpad-" + label(v) + L".lpu";
 }
 string hashOf(const Bytes &data) {
     BYTE out[32]{};

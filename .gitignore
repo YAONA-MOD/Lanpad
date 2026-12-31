@@ -13,7 +13,6 @@
 !/docs/
 !/scripts/
 !/scripts/*.ps1
-!/scripts/Import-ReleaseKey.cmd
 /src/*
 !/src/*.cpp
 !/src/*.inl
@@ -25,13 +24,16 @@
 !/src/phonetics.bin
 !/src/release.pub
 !/src/legacy.pub
+!/src/v2.pub
+!/publish.cmd
 **/*.p8
 **/*.dpapi
 /tools/*
 !/tools/train_edges.py
-!/tools/package.ps1
 !/tools/brand.cjs
 !/tools/website.py
+!/tools/server_release.py
+!/tools/publish.py
 !/tools/release-notes.txt
 /third_party/*
 !/third_party/pypinyin-LICENSE.txt

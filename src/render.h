@@ -659,6 +659,10 @@ struct Renderer {
                                       : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
                            nullptr, projection);
         } else if (!a.name.empty()) {
+            // A newly discovered Dock icon starts at 2% scale before its bitmap is ready.
+            // At that size the placeholder's font rounds to zero, which DirectWrite rejects.
+            if (size < 3.f)
+                return;
             wstring name = a.name.starts_with(L"Adobe ") ? a.name.substr(6) : a.name;
             wstring mark = name.substr(0, 1);
             auto split = name.find(L' ');
@@ -705,7 +709,7 @@ struct Renderer {
     }
     void text(const wstring &s, float x, float y, int w, int h, int size, float alpha = 1, int weight = 400,
               bool shade = false, float strength = .26f) {
-        if (s.empty() || alpha <= .001f)
+        if (s.empty() || alpha <= .001f || size <= 0 || w <= 0 || h <= 0)
             return;
         auto l = layout(s, w, h, size, weight);
         P p = {x - w * .5f, y - h * .5f};

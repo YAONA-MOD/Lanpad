@@ -23,8 +23,8 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 ## 软件更新
 
-- 4.3.1 及更早版本请先运行一次新版安装器，选用原来的安装目录。支持离线升级的版本也可将对应发布页的 `Lanpad.lpu` 放入程序旁的 Updates 目录，退出并重新启动。
-- 4.4.0 至 4.4.2 会先升级到 4.4.3，再从新通道获取后续版本。需要离线升级的 4.3.1 用户请使用 [4.4.3 发布页](https://github.com/YAONA-MOD/Lanpad/releases/tag/v4.4.3) 的 `Lanpad.lpu` 离线升级。
+- 4.4.0 至 4.4.3 用户可在「设置 → 系统 → 软件更新」直接升级到 4.4.4。之前出现「更新没有完成」的用户可以重新检查。4.3.1 及更早版本建议使用官网安装器原位升级。
+- 离线升级时，4.3.1 至 4.4.2 选择 4.4.4 发布页的 Lanpad-legacy.lpu，4.4.3 选择 Lanpad-v2.lpu。将文件改名为 Lanpad.lpu，放进原安装目录的 Updates 文件夹，完全退出后再启动。4.4.4 和后续版本使用新发布页的 Lanpad.lpu。
 - 从 4.4 起，启动后及运行期间每 6 小时通过 HTTPS 向 lanpad.yhclai.cn 检查更新。可在「设置 → 系统 → 软件更新」关闭自动检查或手动检查。检查不上传本地应用清单、布局或搜索记录。
 - 发现新版后，可推迟 24 小时提醒或跳过此版本。确认更新后自动下载、核验并重启。新版启动失败时尝试恢复上个版本。更新沿用原目录和 data。
 
@@ -59,31 +59,25 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 - --verify、--demo 和窗口压力测试使用开发时的特定布局数据。仓库未附带个人测试数据，请勿在空白配置上运行这些测试。官网演示使用专门构造的示例布局。
 - 在 PowerShell 运行 `./scripts/test-discovery.ps1` 可独立验证应用扫描、重名处理、筛选、持久化和多屏布局。测试只在 build 下创建临时样例。
 
-## 更换发布电脑
+## 在新电脑上发布
 
-发布工具适用于 Windows x64 和 PowerShell 7.4 及以上版本。普通编译无需密钥。发布私钥和解锁文件都不能放在仓库、官网或构建产物中。
+发布电脑需要上面的 Windows 构建环境、Python 3 和 OpenSSH 客户端。先核实服务器 SSH 主机指纹并完成一次正常登录。新电脑无需导入应用签名私钥。SSH 账户须有执行服务器发布程序的权限。
 
-1. 在新电脑上检出可信源码，分别取回离线保存的加密备份（Lanpad-v2.p8）和解锁文件（Lanpad-v2.key）。请分开保管，拿到两者即可签发更新。
-2. 双击 scripts/Import-ReleaseKey.cmd，依次选择上述文件。也可以运行下方命令。导入工具核对 src/release.pub 后将发布凭据保存到当前用户的本地应用数据目录，使用 Windows DPAPI 保护。换机时请重新导入，不能直接复制 DPAPI 缓存。
-3. 在仓库根目录执行最后一条命令验证本机密钥。发布工具不会在密钥缺失时生成新密钥。先验证新机能发布，再停用旧机。
+1. 更新程序与安装器的版本号、官网版本和 tools/release-notes.txt（1 至 3 行）。
+2. 在项目根目录运行下列命令。可以把 lanpad-server 换成已验证的 SSH 配置别名或 用户名@服务器。双击 publish.cmd 也能输入 SSH 目标。
+3. 确认最后的公网检查成功。GitHub 发布独立进行，可使用 dist 下的安装器（上传名 Lanpad-Setup.exe）、Lanpad.lpu、stable.bin 和 SHA256SUMS.txt。
 
 ~~~powershell
-pwsh -NoProfile -File scripts/Import-ReleaseKey.ps1 -Backup X:\Lanpad-v2.p8 -Unlock Y:\Lanpad-v2.key
-pwsh -NoProfile -File tools/package.ps1
+.\publish.cmd lanpad-server
 ~~~
 
-## 版本发布
+publish.cmd 编译程序和安装器，通过一次 SSH 连接向服务器请求签名。程序校验签名后，工具再上传网站和安装包，服务器最后替换版本清单。服务器拒绝重复发布和降级。只生成安装器可执行 build.cmd 和 package.cmd，不会连接服务器。
 
-- 更新版本号及 tools/release-notes.txt（1 至 3 行），执行 build.cmd 和 package.cmd。安装包、Lanpad.lpu 和 stable.bin 位于 dist。用 Lanpad/Lanpad.exe --verify-feed 验证本地版本清单和更新包。
-- 4.4.3 是一次性过渡版。其两个通道使用不同的签名，载荷为同一程序。旧密钥仅用于签发这一次过渡包。后续发布只用新密钥。
-- **保留旧入口**。服务器上的 updates/windows-x64/stable.bin 和 updates/windows-x64/Lanpad-4.4.3.lpu 必须长期指向旧密钥签发的 4.4.3。迁站时可从 4.4.3 发布页取回 stable-legacy.bin 和 Lanpad.lpu，对照 SHA256SUMS.txt 后分别恢复为上述文件。不得用新版清单覆盖这两个文件。
-- 从 4.4.3 起，客户端只读取 updates/windows-x64/v2/ 下的更新。4.4.3 发布页的 Lanpad-v2.lpu 和 stable-v2.bin 对应新通道。自 4.4.4 起，常规发布恢复使用 Lanpad.lpu 文件名。
+## 维护更新服务
 
-## 官网部署
-
-- `docs` 是静态官网，可用 `python -m http.server 8080 --directory docs` 预览。GitHub Pages 镜像直接链接 GitHub Releases。
-- 自托管站点需备齐上述三个 dist 文件和包含安装器（Lanpad-Setup.exe）、更新包（Lanpad.lpu）的 SHA256SUMS.txt。运行 python tools/website.py SHA256SUMS.txt 验证版本及摘要，生成 dist/Lanpad-Website.zip。先上传 updates/windows-x64/v2/ 下带版本号的包和官网文件，保留旧包，最后原子替换 v2/stable.bin。不要使用会清除目标目录额外文件的同步方式。服务器无需运行 Python。
-- 官网优先提供同版本的本地安装包。若检测到更新的 GitHub 正式版，首页按钮会切换到该版的下载链接。每次更新自托管安装包，需重新生成并部署压缩包。访问 [本地下载页](https://lanpad.yhclai.cn/download/) 可直接获取服务器上的版本。
+- 服务器上的 /usr/local/sbin/lanpad-release 对应 tools/server_release.py，仅供获授权的 SSH 账户执行。依赖 Python 3 和 cryptography。私钥仅保存在服务器的 /var/lib/lanpad-publisher/signer.pem，部署前应安排该目录的受保护灾备。迁移服务器时须保留原密钥和公钥。不要将私钥放进网站或仓库。Windows 安装器的 Authenticode 签名与应用内校验相互独立。
+- 4.4.4 起使用 updates/windows-x64/v3/。保留 updates/windows-x64/ 和其 v2/ 子目录中的 stable.bin 及 Lanpad-4.4.4.lpu，供旧版升级。若需恢复旧入口，分别使用 4.4.4 发布页的 legacy、v2 清单和对应更新包，恢复成上述文件名。不要清空旧目录。服务端发布程序只在 4.4.4 这一过渡版接受三条通道的文件。
+- 静态官网位于 docs，可用 python -m http.server 8080 --directory docs 预览。tools/website.py 为自托管官网生成本地下载链接，GitHub Pages 镜像使用 GitHub Releases。
 
 ## 授权
 

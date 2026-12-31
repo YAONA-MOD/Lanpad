@@ -2463,6 +2463,17 @@ int verify() {
         u.draw();
         u.r.png(outDir / file);
     };
+    {
+        App pending;
+        pending.name = L"Lanpad placeholder test";
+        u.r.icons[pending.name].Reset();
+        u.r.begin();
+        for (float side : {.72f, 1.f, 1.28f, 2.f, 3.f, 54.f})
+            u.r.icon(pending, 75, 75, side, 1);
+        u.r.end(1);
+        u.r.icons.erase(pending.name);
+        expect(true, "uncached Dock fallback at animation start");
+    }
     shot(L"home.png");
     auto savedStyle = u.iconMode;
     u.iconMode = 2;
