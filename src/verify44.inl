@@ -1,4 +1,42 @@
 {
+    auto demo = make_unique<Pad>();
+    demo->test = true;
+    demo->cat.apps = {{L"app", {L"App", L"X:\\App.lnk"}},
+                      {L"desktop", {L"App (2)", L"X:\\Desktop\\App.lnk"}},
+                      {L"purpose", {L"App Profile", L"X:\\Profile.lnk"}}};
+    demo->cat.root = {L"app", L"desktop", L"purpose"};
+    demo->cat.rules[L"desktop"] = library::DesktopLink;
+    demo->alternatives = {{L"app", L"desktop"}};
+    demo->applyFilters();
+    demo->buildViews();
+    expect(demo->visibleRoot == Keys{L"app",L"purpose"} && demo->folded.contains(L"desktop"),
+           "fold aliases, retain distinct commands");
+    demo->query = L"app";
+    auto matches = demo->matches();
+    expect(find(matches.begin(),matches.end(),L"desktop")==matches.end(), "omit duplicate in search");
+    demo->query.clear();
+    demo->pins.push_back(L"desktop");
+    demo->applyFilters();
+    expect(demo->folded.contains(L"app") && !demo->excluded(L"desktop"), "prefer organized duplicate");
+    demo->pins.clear();
+    demo->broken.insert(L"app");
+    demo->applyFilters();
+    expect(!demo->excluded(L"desktop"), "missing preferred link cannot hide fallback");
+    demo->broken.clear();
+    demo->applyFilters();
+    demo->conceal(L"desktop",false);
+    demo->applyFilters();
+    expect(!demo->excluded(L"desktop") && !demo->excluded(L"app") && demo->sources.shown.contains(L"desktop"),
+           "explicitly restored duplicate survives refiltering");
+    demo->driveScan=make_unique<library::DriveScan>();
+    demo->driveScan->pending.push_back({{L"Portable copy",L"Y:\\App.exe"},false,L"app"});
+    demo->driveScan->finished=true;
+    demo->pollDrives();
+    expect(demo->folded.contains(L"portable copy") && !demo->driveAdded &&
+               demo->cat.root.size()==4 && demo->visibleRoot.size()==3,
+           "streamed clone never enters visible layout");
+}
+{
     auto stream = make_unique<Pad>();
     stream->test = stream->visible = true;
     stream->t = 100;

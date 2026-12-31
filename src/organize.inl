@@ -88,19 +88,18 @@ void pollScan() {
     if (opt[Content])
         index.textFiles = move(out.textFiles);
     executables = move(out.executables);
-    duplicates = move(out.duplicates);
+    alternatives = move(out.alternatives);
+    shortcutTargets = move(out.shortcutTargets);
+    displayLabels = move(out.labels);
     auto oldBroken = move(broken);
     broken = move(out.broken);
     int added = 0, fixed = 0;
     auto oldFiltered = filtered;
     auto first = cat.discovered.size();
     bool ok = cat.mergeDiscovery(out.fresh, out.rules);
-    applyFilters();
     for (size_t i = first; i < cat.discovered.size(); i++) {
         auto &k = cat.discovered[i];
         committed.root.push_back(k);
-        if (!excluded(k))
-            added++;
     }
     for (auto &[k, pair] : out.repairs) {
         if (cat.apps.at(k).target != pair.first) {
@@ -114,6 +113,10 @@ void pollScan() {
             r.icons.erase(cat.name(k));
         }
     }
+    applyFilters();
+    for (size_t i = first; i < cat.discovered.size(); i++)
+        if (!excluded(cat.discovered[i]))
+            added++;
     if (added || fixed || broken != oldBroken || oldFiltered != filtered || quick || !query.empty())
         refreshVisible();
     if (reportScan && visible)

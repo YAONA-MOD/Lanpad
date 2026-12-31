@@ -62,9 +62,9 @@ struct Sources {
                 return 0;
             if (!drives)
                 return Drive;
-            if (mask & Companion)
-                return Companion;
         }
+        if (mask & Companion)
+            return Companion;
         if ((mask & CustomDir) &&
             none_of(dirs.begin(), dirs.end(), [&](auto &d) { return under(a.target, d); }))
             return CustomDir;
@@ -146,8 +146,8 @@ wstring expandPath(const wstring &value) {
     return path;
 }
 #pragma comment(lib, "version.lib")
-wstring productName(const fs::path &file) {
-    auto fallback = file.stem().wstring();
+wstring versionField(const fs::path &file, const wchar_t *field) {
+    wstring fallback;
     DWORD unused = 0, bytes = GetFileVersionInfoSizeW(file.c_str(), &unused);
     if (!bytes || bytes > 1024 * 1024)
         return fallback;
@@ -162,13 +162,18 @@ wstring productName(const fs::path &file) {
         len < sizeof(Translation))
         return fallback;
     wchar_t key[80]{};
-    swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\ProductName", table->lang, table->page);
+    swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\%s", table->lang, table->page, field);
     wchar_t *value = nullptr;
     if (VerQueryValueW(data.data(), key, (void **)&value, &len) && len > 1 && len < 100 && usable(value) &&
         lower(value).find(L"operating system") == wstring::npos)
         return value;
     return fallback;
 }
+wstring productName(const fs::path &file) {
+    auto name = versionField(file, L"ProductName");
+    return name.empty() ? file.stem().wstring() : name;
+}
+#include "duplicates.h"
 void registeredApps(vector<App> &items) {
     constexpr auto key = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths";
     wchar_t windows[MAX_PATH]{};
@@ -270,7 +275,7 @@ Entry describe(const App &a, unsigned source) {
         auto raw = identity(a);
         auto pos = raw.find(L'\t');
         if (pos != wstring::npos) {
-            e.exe = lower(expandPath(raw.substr(0, pos)));
+            e.exe = duplicate::installerTarget(a.target, lower(expandPath(raw.substr(0, pos))));
             args = raw.substr(pos + 1, raw.rfind(L'\t') - pos - 1);
         } else {
             Microsoft::WRL::ComPtr<IShellItem2> link;
@@ -287,6 +292,8 @@ Entry describe(const App &a, unsigned source) {
         e.exe = lower(a.target);
     auto exe = lower(fs::path(e.exe).filename().wstring());
     auto rule = auxiliary(name, exe, dir);
+    if ((source & (Registered | Drive)) && duplicate::support(exe))
+        rule |= Companion;
     if (!e.exe.empty()) {
         e.id = L"exe:" + e.exe + L"\t" + args;
         if (!exe.ends_with(L".exe") && !rule)
@@ -309,18 +316,86 @@ struct Discovery {
     set<wstring> paths, ids, executables, names, packageNames, manual;
     set<wstring> packagesFound;
     bool complete = false;
+    map<wstring, Keys> launches, sameTitle;
+    Keys diskEntries;
+    set<wstring> simpleLinks;
+    void compareEntries() {
+        map<wstring, wstring> shortcutIds;
+        for (auto &[id, keys] : launches)
+            for (auto &key : keys)
+                if (simpleLinks.contains(key))
+                    shortcutIds[key] = id;
+        for (auto &key : diskEntries) {
+            auto match = duplicate::matchDrive(out.shortcutTargets, out.executables.at(key));
+            if (shortcutIds.contains(match))
+                launches[shortcutIds.at(match)].push_back(key);
+        }
+        // Matching names alone are insufficient. Use product versions to label separate installs.
+        auto findApp = [&](const wstring &key) -> const App & {
+            return out.fresh.contains(key) ? out.fresh.at(key) : cat.apps.at(key);
+        };
+        for (auto &[title, keys] : sameTitle) {
+            if (keys.size() < 2)
+                continue;
+            map<wstring, Keys> versions;
+            set<wstring> targets;
+            for (auto &k : keys)
+                targets.insert(out.executables.at(k));
+            if (targets.size() < 2)
+                continue;
+            for (auto &k : keys) {
+                auto &a = findApp(k);
+                auto &exe = out.executables.at(k);
+                auto v = duplicate::version(a, exe);
+                if (!v.empty())
+                    versions[v].push_back(k);
+            }
+            for (auto &[v, group] : versions) {
+                if (versions.size() > 1)
+                    for (auto &k : group)
+                        out.labels[k] = duplicate::baseName(findApp(k).name) + L" · " + v;
+                if (group.size() != 2 || findApp(group[0]).packaged == findApp(group[1]).packaged)
+                    continue;
+                auto &link = findApp(group[0]).packaged ? group[1] : group[0];
+                if (lower(fs::path(out.executables.at(link)).stem().wstring()) == title &&
+                    simpleLinks.contains(link))
+                    launches[shortcutIds.at(link)].push_back(findApp(group[0]).packaged ? group[0] : group[1]);
+            }
+        }
+        for (auto &[id, keys] : launches)
+            if (keys.size() > 1)
+                out.alternatives.push_back(keys);
+    }
     void remember(const wstring &key, const Entry &e) {
         out.rules.erase(key);
         if (e.mask)
             out.rules[key] = e.mask;
-        if (!e.id.empty() && !ids.insert(e.id).second)
-            out.duplicates.insert(key);
+        if (!e.id.empty())
+            ids.insert(e.id);
         if (e.exe.ends_with(L".exe")) {
             executables.insert(e.exe);
             out.executables[key] = e.exe;
         } else if (e.id.starts_with(L"app:")) {
             out.executables[key] = e.id.substr(4);
             packageNames.insert(lower(e.app.name));
+        }
+        if (!e.id.empty() && !out.broken.contains(key)) {
+            auto id = duplicate::launchId(e.id, e.exe);
+            launches[id].push_back(key);
+            auto title = lower(duplicate::baseName(e.app.name));
+            if (e.mask & Drive) {
+                if (!(e.mask & Companion) && out.executables.contains(key))
+                    diskEntries.push_back(key);
+            } else if (e.app.packaged || (lower(e.app.target).ends_with(L".lnk") && e.exe.ends_with(L".exe"))) {
+                sameTitle[title].push_back(key);
+                if (id.starts_with(L"exe:") && id.ends_with(L'\t')) {
+                    out.shortcutTargets[fs::path(e.exe).filename().wstring()].emplace_back(key, e.exe);
+                    simpleLinks.insert(key);
+                }
+            } else if ((e.mask & Registered) && title == L"wps office" &&
+                       fs::path(e.exe).filename() == L"wps.exe") {
+                out.labels[key] = L"WPS 文字";
+            }
         }
         names.insert(lower(e.app.name));
     }
@@ -482,5 +557,6 @@ struct Discovery {
         for (auto &a : registered)
             offer(a, Registered);
         merge();
+        compareEntries();
     }
 };

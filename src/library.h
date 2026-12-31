@@ -6,6 +6,9 @@
 #include <condition_variable>
 #include <optional>
 #include <propkey.h>
+#include <msi.h>
+#include <appmodel.h>
+#pragma comment(lib, "msi.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma warning(push)
 #pragma warning(disable : 4146 4192 4278)
@@ -14,11 +17,16 @@
 #pragma comment(lib, "comsuppw.lib")
 #pragma comment(lib, "oleaut32.lib")
 namespace library {
+namespace duplicate {
+using Targets = map<wstring,vector<pair<wstring,wstring>>>;
+}
 struct Result {
+    vector<Keys> alternatives;
+    map<wstring,wstring> labels;
+    duplicate::Targets shortcutTargets;
     map<wstring, App> fresh;
     map<wstring, unsigned> rules;
     map<wstring, wstring> executables;
-    set<wstring> duplicates;
     Keys recent;
     map<wstring, long long> modified;
     int indexed = -1;

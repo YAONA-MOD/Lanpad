@@ -516,7 +516,7 @@ struct Pad {
         dc->SetTransform(Mat::Scale(factor, factor) * Mat::Translation(p.x, p.y) * prev);
         int width = int(g.pitch - 25);
         float y = g.size * .5f + 8.5f;
-        auto title = cat.name(k);
+        auto title = displayName(k);
         if (title.starts_with(L"Adobe "))
             title.erase(0, 6);
         if (title.starts_with(L"Blackmagic "))
@@ -624,7 +624,7 @@ struct Pad {
                     if (reduced)
                         paintTile(k, p, g, a * (1 - f), scale, false);
                     else if (f < .28f)
-                        r.text(cat.name(k), p.x, p.y + g.size * .5f + 8.5f, int(g.pitch - 25), 27, 15,
+                        r.text(displayName(k), p.x, p.y + g.size * .5f + 8.5f, int(g.pitch - 25), 27, 15,
                                1 - smooth(f / .28f), 450, true);
                 }
                 continue;
@@ -866,7 +866,7 @@ struct Pad {
         if ((inFolder() || query.empty()) && over >= 0 && over < int(list(inFolder()).size()) && !moving &&
             !swiping && !folder.active(t) && (!inFolder() || !folder.active(t))) {
             auto k = list(inFolder())[over];
-            auto title = cat.name(k);
+            auto title = displayName(k);
             auto g = grid(inFolder());
             DWRITE_TEXT_METRICS m = {};
             r.layout(title, 3000, 30, 14, 500)->GetMetrics(&m);

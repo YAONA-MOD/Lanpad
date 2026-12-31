@@ -57,9 +57,46 @@ static array<int, OptionCount> defaults() {
 }
 array<int, OptionCount> opt = defaults();
 Keys pins, recent, dockItems;
-set<wstring> hidden, running, duplicates;
+set<wstring> hidden, running;
 library::Sources sources;
-set<wstring> filtered;
+set<wstring> filtered, folded;
+vector<Keys> alternatives;
+library::duplicate::Targets shortcutTargets;
+map<wstring,wstring> displayLabels;
+wstring displayName(const wstring &key) const {
+    auto label = displayLabels.find(key);
+    return label == displayLabels.end() ? cat.name(key) : label->second;
+}
+bool organized(const wstring &key) const {
+    return pinned(key) || index.aliases.contains(key) || index.commands.contains(key) ||
+           any_of(cat.groups.begin(), cat.groups.end(), [&](auto &g) {
+               return find(g.second.items.begin(), g.second.items.end(), key) != g.second.items.end();
+           }) || any_of(flows.begin(), flows.end(), [&](auto &flow) {
+               return find(flow.begin(), flow.end(), L"A" + key) != flow.end();
+           });
+}
+// Apply after source filtering so a disabled or missing shortcut cannot shadow a valid copy.
+void foldAlternatives(const Keys &keys) {
+    Keys candidates;
+    auto priority = [&](const wstring &k) {
+        unsigned mask = cat.rules.contains(k) ? cat.rules.at(k) : 0;
+        return organized(k) ? 0 : (mask & library::Drive) ? 6 : (mask & library::Registered) ? 5
+            : cat.apps.at(k).packaged ? 4 : (mask & library::DesktopLink) ? 3
+            : library::duplicate::baseName(cat.name(k)) != cat.name(k) ? 2 : 1;
+    };
+    for (auto &k : keys)
+        if (cat.apps.contains(k) && !excluded(k) && !sources.shown.contains(k))
+            candidates.push_back(k);
+    if (candidates.size() < 2)
+        return;
+    auto &keep = *min_element(candidates.begin(), candidates.end(),
+                              [&](auto &a, auto &b) { return priority(a) < priority(b); });
+    for (auto &k : candidates)
+        if (k != keep && !organized(k)) {
+            folded.insert(k);
+            filtered.insert(k);
+        }
+}
 map<wstring, wstring> executables;
 bool quick = false, aliasDialog = false;
 P quickOffset{};
@@ -241,6 +278,7 @@ set<wstring> excludedKeys() const {
 }
 void applyFilters() {
     filtered.clear();
+    folded.clear();
     // 老版本已经被用户整理、固定或配置过的入口，不因新增的辅助工具规则消失。
     set<wstring> legacy;
     for (auto &[k, mask] : cat.rules)
@@ -249,22 +287,20 @@ void applyFilters() {
     for (auto &k : cat.discovered)
         legacy.erase(k);
     for (auto &[k, mask] : cat.rules) {
-        if (!cat.apps.contains(k) || !sources.reason(k, cat.apps.at(k), mask))
+        if (!cat.apps.contains(k))
             continue;
-        if (legacy.contains(k)) {
+        auto reason = sources.reason(k, cat.apps.at(k), mask);
+        if (!reason)
+            continue;
+        if (legacy.contains(k) || reason == library::Companion) {
             error_code ec;
-            auto has = [](const Keys &keys, const wstring &key) {
-                return find(keys.begin(), keys.end(), key) != keys.end();
-            };
-            if (pinned(k) || index.aliases.contains(k) || index.commands.contains(k) ||
-                any_of(cat.groups.begin(), cat.groups.end(),
-                       [&](auto &g) { return has(g.second.items, k); }) ||
-                any_of(flows.begin(), flows.end(), [&](auto &flow) { return has(flow, L"A" + k); }) ||
-                fs::exists(glass::custom(cat.apps.at(k)), ec))
+            if (organized(k) || (legacy.contains(k) && fs::exists(glass::custom(cat.apps.at(k)), ec)))
                 continue;
         }
         filtered.insert(k);
     }
+    for (auto &group : alternatives)
+        foldAlternatives(group);
 }
 bool changeSources(library::Sources next, bool rescan = false) {
     if (!test && !next.save()) {
@@ -333,6 +369,7 @@ void conceal(const wstring &k, bool hideItem) {
     else
         hidden.erase(k);
     saveShared();
+    applyFilters();
     refreshVisible();
     rebuildDock();
     notice(hideItem ? L"已隐藏，可在设置的「应用管理」中恢复" : L"已恢复显示");
@@ -381,7 +418,7 @@ void categorize() {
     notice(L"整理完成，按 Ctrl + Z 可撤销");
 }
 Keys review() {
-    set<wstring> items = duplicates;
+    set<wstring> items;
     map<wstring, pair<int, wstring>> newest;
     for (auto &[k, app] : cat.apps) {
         if (excluded(k))

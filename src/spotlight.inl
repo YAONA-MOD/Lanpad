@@ -264,7 +264,7 @@ void drawSpot() {
             r.roundBox(centered(x + 54, yy, 44, 44), 12, 0xffffff, .13f);
             r.symbol(e.glyph, x + 54, yy, 24, opacity);
         } else {
-            title = cat.name(key);
+            title = displayName(key);
             if (cat.groups.contains(key)) {
                 detail = L"启动台文件夹 · " + to_wstring(folderView.at(key).size()) + L" 个应用";
                 r.dc->DrawBitmap(r.folderGlass.Get(), centered(x + 54, yy, 46, 46), opacity);

@@ -75,6 +75,46 @@ void verifyVolumes() {
     blocked.worker.join();
     check(blocked.finished && blocked.pending.size() == 64, "cancel producer under backpressure");
 }
+void verifyDuplicates() {
+    using namespace library;
+    auto base = dataDir / L"dedupe", another = base / L"other";
+    fs::create_directories(another);
+    auto chrome = base / L"chrome.exe";
+    auto copy = another / L"chrome.exe";
+    check(atomicWrite(chrome, L"one") && atomicWrite(copy, L"one"), "duplicate fixture");
+    auto id = [](wstring args) {
+        return duplicate::launchId(L"exe:c:\\chrome.exe\t" + args, L"c:\\chrome.exe");
+    };
+    check(id(L"--source-shortcut-location=start-menu") == id(L"") &&
+              id(L"--profile-directory=Work") != id(L"") &&
+              id(L"--source-shortcut-location=desktop --incognito") != id(L""),
+          "strip only standalone launch source");
+    check(duplicate::support(L"msoasb.exe") && !duplicate::support(L"excel.exe"),
+          "suite helper independent of user-facing app");
+    Catalog cat;
+    auto add = [&](wstring key, wstring args) {
+        auto f = base / (key + L".lnk");
+        shortcut(f, chrome, args.c_str());
+        cat.apps[key] = {key, f.wstring()};
+    };
+    add(L"main", L"--source-shortcut-location=start-menu");
+    add(L"desktop", L"");
+    add(L"profile", L"--profile-directory=Personal");
+    cat.apps[L"disk"] = {L"Disk", copy.wstring()};
+    cat.rules[L"disk"] = Drive;
+    Result out;
+    Discovery scan{out, cat};
+    scan.existing();
+    scan.compareEntries();
+    check(out.alternatives.size() == 1 && find(out.alternatives.begin(), out.alternatives.end(),
+                                               Keys{L"desktop", L"main", L"disk"}) != out.alternatives.end(),
+          "detect existing shortcuts and identical disk copy");
+    check(atomicWrite(copy, L"two") && duplicate::matchDrive(out.shortcutTargets, copy.wstring()).empty(),
+          "same size different contents must remain distinct");
+    check(duplicate::baseName(L"Editor (2)") == L"Editor" &&
+              duplicate::baseName(L"Editor (2025)") == L"Editor (2025)",
+          "keep explicit years");
+}
 void verifyDiscovery() {
     using namespace library;
     auto a = dataDir / L"One", b = dataDir / L"Two";
@@ -183,6 +223,7 @@ int wmain(int argc, wchar_t **argv) {
     int rc = 0;
     try {
         verifyDiscovery();
+        verifyDuplicates();
         verifyVolumes();
         cout << "Discovery tests passed\n";
     } catch (const exception &e) {

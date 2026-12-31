@@ -50,7 +50,7 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   4.4.5", 112, 640, 165, 13, a * .53f, 450);
+    r.caption(L"Lanpad   4.4.6", 112, 640, 165, 13, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
@@ -475,6 +475,8 @@ void paintSettings() {
             erase_if(keys, [&](auto &key) {
                 return broken.contains(key) || !cat.apps.contains(key) || (hub == 22 && hidden.contains(key));
             });
+        if (hub == 22)
+            stable_partition(keys.begin(), keys.end(), [&](auto &k) { return folded.contains(k); });
         ui.targets = keys;
         int count = max(1, (int(keys.size()) + 7) / 8);
         managePage = clamp(managePage, 0, count - 1);
@@ -483,7 +485,7 @@ void paintSettings() {
             button(553, 704, 120, 126, L"添加目录", true);
         } else
             caption(hub == 22   ? L"右侧为过滤原因。点击单个应用可恢复，后续扫描会保留。"
-                    : hub == 12 ? L"根据名称、版本和目标判断。点击隐藏，程序和文件会保留。"
+                    : hub == 12 ? L"重复入口已自动隐藏。下方为疑似旧版，点击可隐藏。"
                     : hub == 13 ? L"点击取消固定。应用仍可能出现在最近使用中。"
                                 : L"点击恢复显示。失效应用在路径恢复后才会出现。",
                     120);
@@ -494,6 +496,10 @@ void paintSettings() {
             if (hub == 23) {
                 row(500 + j, y, k.size() > 36 ? L"…" + k.substr(k.size() - 35) : k, L"移除目录");
             } else if (hub == 22) {
+                if (folded.contains(k)) {
+                    row(500 + j, y, cat.name(k), L"重复入口 · 恢复");
+                    continue;
+                }
                 auto reason = sources.reason(k, cat.apps.at(k), cat.rules.at(k));
                 wstring why = reason == library::Drive       ? L"本地磁盘"
                               : reason == library::Companion ? L"可能是辅助程序"

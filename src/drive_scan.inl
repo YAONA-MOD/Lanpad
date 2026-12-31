@@ -81,7 +81,7 @@ void startDrives() {
     nextDriveWrite = nextDriveIcons = nextProgress = 0;
     try {
         auto job = make_unique<library::DriveScan>();
-        job->start(drivePaths);
+        job->start(drivePaths, {}, shortcutTargets);
         driveScan = move(job);
         SetTimer(win, driveTimer, 250, nullptr);
     } catch (...) {
@@ -115,6 +115,18 @@ void appendDriveApps(vector<library::DriveScan::Candidate> &batch) {
         driveDirty = true;
         if (sources.reason(key, app, mask))
             filtered.insert(key);
+        if (!item.duplicateOf.empty()) {
+            auto group = find_if(alternatives.begin(), alternatives.end(), [&](auto &entries) {
+                return find(entries.begin(), entries.end(), item.duplicateOf) != entries.end();
+            });
+            if (group == alternatives.end()) {
+                alternatives.push_back({item.duplicateOf, key});
+                foldAlternatives(alternatives.back());
+            } else {
+                group->push_back(key);
+                foldAlternatives(*group);
+            }
+        }
         if (excluded(key))
             continue;
         ++driveAdded;

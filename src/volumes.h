@@ -412,6 +412,7 @@ struct DriveScan {
     struct Candidate {
         App app;
         bool companion;
+        wstring duplicateOf;
     };
     mutex gate;
     condition_variable_any room;
@@ -420,32 +421,35 @@ struct DriveScan {
     atomic<bool> finished = false, failed = false, interacting = false;
     jthread worker; // Last member: stopped and joined before the queue is destroyed.
 
-    void start(set<wstring> known, vector<fs::path> roots = {}) {
-        worker = jthread([this, paths = move(known), disks = move(roots)](stop_token stop) mutable {
-            DWORD mode = 0;
-            SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mode);
-            if (!SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN))
-                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
-            try {
-                auto push = [&](App app, bool companion) {
-                    unique_lock lock(gate);
-                    if (room.wait(lock, stop, [&] { return pending.size() < 64; }))
-                        pending.push_back({move(app), companion});
-                };
-                auto tick = [&](const volumes::Stats &s) {
-                    folders = s.folders;
-                    inaccessible = s.skipped;
-                    if (interacting && !stop.stop_requested())
-                        Sleep(22);
-                };
-                if (disks.empty())
-                    disks = volumes::roots();
-                volumes::walk(move(disks), move(paths), stop, push, tick);
-            } catch (...) {
-                failed = true;
-            }
-            finished = true;
-        });
+    void start(set<wstring> known, vector<fs::path> roots = {}, duplicate::Targets links = {}) {
+        worker = jthread(
+            [this, paths = move(known), disks = move(roots), links = move(links)](stop_token stop) mutable {
+                DWORD mode = 0;
+                SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mode);
+                if (!SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN))
+                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+                try {
+                    auto push = [&](App app, bool companion) {
+                        companion |= duplicate::support(lower(fs::path(app.target).filename().wstring()));
+                        auto match = companion ? wstring{} : duplicate::matchDrive(links, app.target);
+                        unique_lock lock(gate);
+                        if (room.wait(lock, stop, [&] { return pending.size() < 64; }))
+                            pending.push_back({move(app), companion, move(match)});
+                    };
+                    auto tick = [&](const volumes::Stats &s) {
+                        folders = s.folders;
+                        inaccessible = s.skipped;
+                        if (interacting && !stop.stop_requested())
+                            Sleep(22);
+                    };
+                    if (disks.empty())
+                        disks = volumes::roots();
+                    volumes::walk(move(disks), move(paths), stop, push, tick);
+                } catch (...) {
+                    failed = true;
+                }
+                finished = true;
+            });
     }
     bool take(vector<Candidate> &items, size_t limit) {
         unique_lock lock(gate, try_to_lock);

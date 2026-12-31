@@ -258,9 +258,9 @@ void drawDock() {
         }
         if (!desktopBar && !opt[Side] && peekKey.empty() && h == j && !moving && !dockDragging &&
             !ui.active()) {
-            float width = clamp(float(cat.name(k).size() * 10 + 42), 90.f, 304.f);
+            float width = clamp(float(displayName(k).size() * 10 + 42), 90.f, 304.f);
             r.roundBox(centered(q.x, q.y - side * .5f - 25, width, 30), 13, 0x091831, .87f * a);
-            r.caption(cat.name(k), q.x, q.y - side * .5f - 25, width - 16, 14, a, 500);
+            r.caption(displayName(k), q.x, q.y - side * .5f - 25, width - 16, 14, a, 500);
         }
     }
     paintPeek();

@@ -111,7 +111,7 @@ void paintList(bool sub) {
     float width = Chrome::w(box);
     float a = chromeAlpha(sub ? ui.child : ui.open);
     if (!sub) {
-        auto title = ui.key.empty() ? L"岚 · 启动台" : cat.name(ui.key);
+        auto title = ui.key.empty() ? L"岚 · 启动台" : displayName(ui.key);
         bool group = cat.groups.contains(ui.key);
         if (ui.key.empty())
             brand(34, 34, 34, a);
@@ -124,7 +124,7 @@ void paintList(bool sub) {
             r.icon(cat.apps.at(ui.key), 34, 34, 35, a);
         r.caption(title, 63, 25, width - 82, 16, a, 600, 0xffffff, -1);
         wstring note = group            ? to_wstring(folderView.at(ui.key).size()) + L" 个应用"
-                       : ui.key.empty() ? L"版本 4.4.5"
+                       : ui.key.empty() ? L"版本 4.4.6"
 
                        : cat.apps.at(ui.key).packaged ? L"打包应用"
                                                       : library::category(title);
