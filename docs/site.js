@@ -239,3 +239,73 @@ async function releaseInfo(){
   }catch{ /* Retain the bundled version details and stable release URL when offline. */ }
 }
 releaseInfo();
+
+// Progressive enhancement: all releases and figures remain readable without JS.
+function selectHistory(group, onSelect) {
+  const buttons = [...group.querySelectorAll('button')];
+  function choose(index){
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+    onSelect(buttons[index],index);
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>choose(i));
+  choose(0);
+  group.hidden=false;
+  return choose;
+}
+const plots=all('.plot');
+selectHistory($('.bench .switches'),(_,index)=>{
+  plots.forEach((p,i)=>p.hidden=i!==index);
+  if(!reduced.matches)plots[index].animate([{opacity:.35,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:250,easing:'ease-out'});
+});
+const entries=all('.entries details'),more=$('.more-versions');
+function showEntries(major,expanded){
+  entries.forEach((item,i)=>{
+    item.hidden=major ? item.dataset.series!==major : !expanded && i>=4;
+  });
+  more.hidden=!!major || entries.length<=4;
+  more.textContent=expanded?'收起早期版本':'查看全部 '+entries.length+' 个版本';
+  more.setAttribute('aria-expanded',String(expanded));
+}
+const filterReleases=selectHistory($('.history .switches'),button=>showEntries(button.dataset.major,false));
+more.onclick=()=>{
+  const expanded=more.getAttribute('aria-expanded')==='true';
+  showEntries('',!expanded);
+  if(expanded)$('#updates').scrollIntoView();
+};
+function showAnchor(){
+  const target=document.getElementById(location.hash.slice(1));
+  if(entries.includes(target)){
+    filterReleases(0);
+    showEntries('',true);
+    target.open=true;
+    target.scrollIntoView();
+  }else if(target===$('#counting') && !target.hidden){
+    target.open=true;
+    target.scrollIntoView();
+  }
+}
+window.addEventListener('hashchange',showAnchor);
+showAnchor();
+$('.traffic').onclick=()=>$('#counting').open=true;
+async function counts(){
+  if(document.hidden)return;
+  try{
+    const res=await fetch('./stats.json',{cache:'no-store',credentials:'omit'});
+    if(!res.ok)return;
+    const {views,downloads,since,updated}=await res.json();
+    if(![views,downloads].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+       !/^\d{4}-\d\d-\d\d$/.test(since)||!Number.isFinite(Date.parse(updated)))return;
+    $('[data-views]').textContent=views.toLocaleString('zh-CN');
+    $('[data-downloads]').textContent=downloads.toLocaleString('zh-CN');
+    $('[data-since]').textContent=since;
+    $('[data-updated]').textContent=updated.slice(0,16).replace('T',' ');
+    if($('.traffic').hidden){
+      $('.traffic').hidden=$('#counting').hidden=false;
+      if(location.hash==='#counting')showAnchor();
+    }
+  }catch{ /* Never replace a missing counter with an invented number. */ }
+}
+if(document.body.dataset.localRelease){
+  counts();
+  setInterval(counts,60000);
+}

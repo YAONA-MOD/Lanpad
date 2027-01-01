@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/CHANGELOG.md
 !/LICENSE
 !/THIRD_PARTY.md
 !/build.cmd
@@ -33,6 +34,10 @@
 !/tools/brand.cjs
 !/tools/lan.png
 !/tools/website.py
+!/tools/history.py
+!/tools/releases.json
+!/tools/benchmarks.json
+!/tools/site_stats.py
 !/tools/server_release.py
 !/tools/publish.py
 !/tools/release-notes.txt

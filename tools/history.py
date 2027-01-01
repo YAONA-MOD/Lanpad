@@ -1,0 +1,173 @@
+"""Render the website, README and detailed release log from the same measurements."""
+from pathlib import Path
+from statistics import median
+from html import escape
+import json
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "https://github.com/YAONA-MOD/Lanpad"
+releases = json.loads((ROOT / "tools/releases.json").read_bytes())
+runs = json.loads((ROOT / "tools/benchmarks.json").read_bytes())
+versions = [r["version"] for r in releases]
+if len(set(versions)) != len(versions) or versions != sorted(versions, key=lambda v: list(map(int,v.split("."))), reverse=True):
+    raise ValueError("List each release once, newest first")
+
+
+def metric(version, field, group="gpu"):
+    samples = runs[version][group]
+    if len(samples) != 3:
+        raise ValueError("Expected three runs")
+    return median(r[field] for r in samples)
+
+
+def drop(before, after):
+    return f"{(1-after/before)*100:.1f}%"
+
+
+def size(row):
+    return f'{row["bytes"]/1048576:.2f} MiB'
+
+
+def details(v):
+    if v not in runs:
+        return ""
+    lines = []
+    if "search" in runs[v]:
+        lines.append(f'500 万条索引搜索中位耗时 {metric(v,"median_ms","search"):.2f} ms，P95 为 {metric(v,"p95_ms","search"):.2f} ms。')
+    if v in ("7.7.0","7.7.2"):
+        before, after = [metric(k,"median_ms","search") for k in ("6.9.0",v)]
+        lines.append(f"相较 6.9.0，搜索中位耗时缩短 {drop(before,after)}。")
+    wake = metric(v,"wake_ms")
+    lines.append(f'深度休眠唤醒准备 {wake:.2f} ms，休眠私有提交量 {metric(v,"commit_MiB"):.2f} MiB。')
+    if v in ("6.9.0","7.7.0","7.7.2"):
+        base = "6.6.0" if v == "6.9.0" else "6.9.0"
+        lines.append(f'相较 {base}，唤醒准备时间缩短 {drop(metric(base,"wake_ms"),wake)}。')
+    if v == "7.7.2":
+        lines.append(f'相比 6.9.0，深度休眠私有提交量增加 {short-metric("6.9.0","commit_MiB"):.2f} MiB，继续释放缓存后降至 {long:.2f} MiB。')
+    if v.startswith("7.7."):
+        lines.append(f'单列切换预览的 129 帧测试未发现裁切，帧耗时 P95 为 {metric(v,"preview_p95_ms"):.2f} ms。')
+    return "".join(lines)
+
+
+gpu_versions = ["6.6.0", "6.9.0", "7.7.0", "7.7.1", "7.7.2"]
+def series(field, group="gpu"):
+    return [(v, metric(v,field,group)) for v in gpu_versions]
+
+
+mid, tail, disk = [series(field,"search") for field in ("median_ms","p95_ms","disk_MiB")]
+wake, commit = series("wake_ms"), series("commit_MiB")
+short, long = commit[-1][1], metric("7.7.2","long_commit_MiB")
+search_gain = drop(mid[1][1],mid[-1][1])
+wake_gain = drop(wake[1][1],wake[-1][1])
+trade = f"同一批文件名的索引从 {disk[1][1]:.2f} MiB 增至 {disk[-1][1]:.2f} MiB，多占 {disk[-1][1]-disk[1][1]:.2f} MiB 磁盘空间。"
+panels = [
+    ("搜索","搜索中位耗时","ms",mid,search_gain+" ↓","搜索耗时相较 6.9.0 降低",
+     "在 500 万条模拟记录中，7.7.2 用分块索引跳过不相关的文件名。"+trade),
+    ("P95","搜索耗时 P95","ms",tail,drop(tail[1][1],tail[-1][1])+" ↓","P95 耗时相较 6.9.0 降低",
+     "P95 反映较慢的那部分查询。每轮将 60 次查询按耗时排序，取第 57 次，再取三轮中位数。"),
+    ("唤醒","深度休眠后的唤醒准备","ms",wake,wake_gain+" ↓","唤醒耗时相较 6.9.0 降低",
+     "从深度休眠开始恢复，到图形设备、壁纸和首页图标就绪。未计入键盘响应、开启动画和显示器刷新。"),
+    ("内存","7.7.2 私有提交量","MiB",[("深度休眠",short),("释放缓存后",long)],drop(short,long)+" ↓","长期休眠后私有提交量下降",
+     f"相比 6.9.0，深度休眠私有提交量增加 {short-metric("6.9.0","commit_MiB"):.2f} MiB。7.7.2 的休眠私有工作集为 {metric('7.7.2','private_ws_MiB'):.2f} MiB。图中显示进程申请的私有提交量，和实际驻留在物理内存中的工作集口径不同。"),
+    ("渲染","双栏预览帧耗时 P95","ms",[(v,metric(v,"preview_p95_ms")) for v in gpu_versions[2:]],"129 帧","每轮预览测试均未检出裁切",
+     "在 165 Hz 屏幕上用隐藏窗口切换单列和双栏，统计每帧绘制与提交耗时。此项测试不能推算屏幕实际帧率。")
+]
+methods = [
+    "2027 年 1 月 1 日同机复测。Windows 11 x64，Ryzen 7 7840H，系统可见内存约 63 GiB，2560 × 1600，165 Hz。结果受设备、驱动和负载影响。",
+    "搜索分两组交替复测，每版 3 轮。6.6.0、6.9.0、7.7.2 为一组，7.7.0、7.7.1 为补测组。每轮在 500 万条模拟记录上预热一次，再用 6 种查询各测 10 次，最多提取 512 项。只计索引匹配和提取，不含建库、窗口绘制或文件解码。中位耗时沿用程序排序后第 31 项，P95 取第 57 项，表中取三轮各指标中位数。",
+    "唤醒和内存用 28 个示例应用、隐藏窗口与内置 GPU 测试，每版 3 轮取中位数。程序主动进入深度休眠，400 ms 后采样，再测绘制资源恢复时间。长期休眠数据由测试主动释放缓存后采样。私有提交量不含共享页或独立显存。",
+    "版本号对应公开发行版。日期为北京时间，安装包大小取 GitHub Release 的 Windows x64 文件，1 MiB 等于 1,048,576 字节。缺少同条件对照的版本只列可核实的指标。"
+]
+
+
+def web():
+    yield '<section class="bench" id="performance" aria-labelledby="bench-title"><div class="section">'
+    yield '<div class="history-head"><h2 id="bench-title">性能实测</h2><div class="switches" hidden role="group" aria-label="选择性能指标">'
+    for i,p in enumerate(panels):
+        yield f'<button aria-pressed="{str(i==0).lower()}" aria-controls="plot-{i}">{p[0]}</button>'
+    yield '</div></div><div aria-live="polite">'
+    for i,(_,name,unit,values,big,caption,text) in enumerate(panels):
+        yield f'<div class="plot" id="plot-{i}"><div class="gain"><strong>{big}</strong><h3>{caption}</h3><p>{text}</p></div>'
+        yield f'<figure><figcaption>{name}<span>{unit} · 越低越好</span></figcaption>'
+        top = max(n for _,n in values)
+        for title,n in values:
+            yield f'<div class="reading"><span>{title}</span><div><i style="width:{100*n/top:.3f}%"></i></div><b>{n:.2f}</b></div>'
+        yield '</figure></div>'
+    yield '</div><details class="method"><summary>测试方法与设备</summary>'
+    for p in methods[:3]:
+        yield f'<p>{p}</p>'
+    yield f'<a href="{REPO}/blob/main/CHANGELOG.md">完整数据与复测步骤 ↗</a></details></div></section>'
+    yield '<section class="section history" id="updates" aria-labelledby="log-title">'
+    yield '<div class="history-head"><h2 id="log-title">更新日志</h2><div class="switches" hidden role="group" aria-label="按主版本筛选">'
+    for major in ["", *dict.fromkeys(v.split(".")[0] for v in versions)]:
+        title = major+".x" if major else f"全部 {len(versions)}"
+        yield f'<button data-major="{major}" aria-pressed="{str(not major).lower()}">{title}</button>'
+    yield '</div></div><div class="entries">'
+    for i,r in enumerate(releases):
+        v=r["version"]
+        yield f'<details id="v{v}" data-series="{v.split(".")[0]}"{" open" if not i else ""}><summary><b>{v}</b><span>{escape(r["title"])}</span><time>{r["date"]}</time></summary>'
+        yield f'<div class="note"><p>{escape(r["note"])}</p>'
+        if details(v):
+            yield f'<p class="measured"><strong>实测</strong> {details(v)}</p>'
+        yield f'<div>Windows x64 · {size(r)} <a href="{REPO}/releases/tag/v{v}">GitHub 发布页 ↗</a></div></div></details>'
+    yield '</div><button class="more-versions" hidden>展开全部版本</button></section>'
+
+
+def table():
+    yield "| 版本 | 搜索中位 ms | 搜索 P95 ms | 唤醒准备 ms | 休眠私有提交 MiB |"
+    yield "| --- | ---: | ---: | ---: | ---: |"
+    for v in gpu_versions:
+        cells = [f'{metric(v,f,"search"):.2f}' if "search" in runs[v] else "—" for f in ("median_ms","p95_ms")]
+        yield f'| {v} | {" | ".join(cells)} | {metric(v,"wake_ms"):.2f} | {metric(v,"commit_MiB"):.2f} |'
+
+
+def summary():
+    yield "## 性能实测与版本记录\n"
+    yield f"从 6.9.0 到 7.7.2，500 万条模拟记录的搜索中位耗时缩短 **{search_gain}**。另用 28 个示例应用测试，深度休眠后的唤醒准备时间缩短 **{wake_gain}**。{trade}\n"
+    yield from table()
+    yield f"\n三轮取中位数。搜索只计匹配和结果提取，唤醒只计绘制资源准备。7.7.2 长期休眠释放缓存后，私有提交量降至 {long:.2f} MiB。7.7.1 和 7.7.2 沿用 7.7.0 的搜索核心，补丁版本间的波动不代表搜索算法变化。\n"
+    yield f"[全部 {len(versions)} 个版本与测试方法](CHANGELOG.md) · [交互图表](https://lanpad.yhclai.cn/#performance) · [分轮数据](tools/benchmarks.json)"
+
+
+def changelog():
+    yield "# 岚 · 版本记录与性能实测\n"
+    yield from list(summary())[1:-1]
+    yield "### 绘制与内存\n"
+    yield "| 版本 | 休眠私有工作集 MiB | 释放缓存后私有提交 MiB | 500 帧绘制 P95 ms | 129 帧预览 P95 ms |"
+    yield "| --- | ---: | ---: | ---: | ---: |"
+    for v in gpu_versions:
+        vals = [f"{metric(v,f):.2f}" if f in runs[v]["gpu"][0] else "—" for f in ("private_ws_MiB","long_commit_MiB","draw_p95_ms","preview_p95_ms")]
+        yield f'| {v} | {" | ".join(vals)} |'
+    yield "\n### 如何复测\n"
+    for paragraph in methods:
+        yield paragraph+"\n"
+    yield "在对应版本源码目录编译后，运行 `scripts\\test-finder.ps1 -Count 5000000` 和 `Lanpad\\Lanpad.exe --profile-gpu`。查询为 `PhotoArchive123`、`xnhb`、`新年`、`@视频`、`notfound`、`ext:jpg size:>600KB`。GPU 报告保存在 `checks/profile.txt`。绘制包含 Present 等待。横线表示该版没有对应的测试项目。\n"
+    yield "[分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)\n"
+    for r in releases:
+        v = r["version"]
+        yield f'## [{v} · {r["title"]}]({REPO}/releases/tag/v{v})\n'
+        yield f'{r["date"]} · Windows x64 · {size(r)}\n\n{r["note"]}\n'
+        if details(v):
+            yield "**实测** "+details(v)+"\n"
+
+
+def output(name, lines, marked=True):
+    file = ROOT/name
+    content = "\n".join(lines).rstrip()+"\n"
+    old = file.read_text(encoding="utf8") if file.exists() else ""
+    if marked:
+        start, end = "<!-- history:start -->", "<!-- history:end -->"
+        before, rest = old.split(start)
+        _, after = rest.split(end)
+        content = before+start+"\n"+content+end+after
+    if old!=content:
+        if "--check" in sys.argv:
+            raise SystemExit("Refresh "+name+" with python tools/history.py")
+        file.write_bytes(content.encode())
+
+
+if __name__=="__main__":
+    output("docs/index.html",web())
+    output("README.md",summary())
+    output("CHANGELOG.md",changelog(),False)

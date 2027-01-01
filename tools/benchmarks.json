@@ -1,0 +1,230 @@
+{
+  "6.6.0": {
+    "search": [
+      {
+        "median_ms": 5.0778,
+        "p95_ms": 8.9243,
+        "cached_ms": 0.0124,
+        "disk_MiB": 244.587
+      },
+      {
+        "median_ms": 5.1029,
+        "p95_ms": 9.5488,
+        "cached_ms": 0.012,
+        "disk_MiB": 244.587
+      },
+      {
+        "median_ms": 5.0926,
+        "p95_ms": 8.7381,
+        "cached_ms": 0.0127,
+        "disk_MiB": 244.587
+      }
+    ],
+    "gpu": [
+      {
+        "wake_ms": 29.759,
+        "private_ws_MiB": 1.19922,
+        "commit_MiB": 85.3906,
+        "draw_p95_ms": 6.1706
+      },
+      {
+        "wake_ms": 30.1803,
+        "private_ws_MiB": 1.19141,
+        "commit_MiB": 78.1836,
+        "draw_p95_ms": 6.1486
+      },
+      {
+        "wake_ms": 27.5348,
+        "private_ws_MiB": 1.19531,
+        "commit_MiB": 83.7891,
+        "draw_p95_ms": 6.1681
+      }
+    ]
+  },
+  "6.9.0": {
+    "search": [
+      {
+        "median_ms": 4.9686,
+        "p95_ms": 9.2591,
+        "cached_ms": 0.0122,
+        "disk_MiB": 244.587
+      },
+      {
+        "median_ms": 4.8497,
+        "p95_ms": 9.2381,
+        "cached_ms": 0.0123,
+        "disk_MiB": 244.587
+      },
+      {
+        "median_ms": 4.9194,
+        "p95_ms": 9.4133,
+        "cached_ms": 0.012,
+        "disk_MiB": 244.587
+      }
+    ],
+    "gpu": [
+      {
+        "wake_ms": 23.8536,
+        "private_ws_MiB": 1.19141,
+        "commit_MiB": 82.1055,
+        "draw_p95_ms": 6.1455
+      },
+      {
+        "wake_ms": 24.0525,
+        "private_ws_MiB": 1.1875,
+        "commit_MiB": 81.6875,
+        "draw_p95_ms": 6.1544
+      },
+      {
+        "wake_ms": 34.0593,
+        "private_ws_MiB": 1.18359,
+        "commit_MiB": 79.3867,
+        "draw_p95_ms": 6.1429
+      }
+    ]
+  },
+  "7.7.0": {
+    "gpu": [
+      {
+        "wake_ms": 17.0714,
+        "private_ws_MiB": 1.28125,
+        "commit_MiB": 84.8906,
+        "draw_p95_ms": 6.1592,
+        "long_commit_MiB": 41.4531,
+        "preview_p95_ms": 6.3104
+      },
+      {
+        "wake_ms": 14.9417,
+        "private_ws_MiB": 1.27734,
+        "commit_MiB": 85.4688,
+        "draw_p95_ms": 6.1477,
+        "long_commit_MiB": 42.1641,
+        "preview_p95_ms": 6.3812
+      },
+      {
+        "wake_ms": 15.291,
+        "private_ws_MiB": 1.25781,
+        "commit_MiB": 85.4414,
+        "draw_p95_ms": 6.1497,
+        "long_commit_MiB": 43.1094,
+        "preview_p95_ms": 6.3018
+      }
+    ],
+    "search": [
+      {
+        "median_ms": 1.3502,
+        "p95_ms": 3.6121,
+        "cached_ms": 0.0121,
+        "disk_MiB": 275.309
+      },
+      {
+        "median_ms": 1.3741,
+        "p95_ms": 3.2696,
+        "cached_ms": 0.012,
+        "disk_MiB": 275.309
+      },
+      {
+        "median_ms": 1.2882,
+        "p95_ms": 3.4561,
+        "cached_ms": 0.0123,
+        "disk_MiB": 275.309
+      }
+    ]
+  },
+  "7.7.1": {
+    "gpu": [
+      {
+        "wake_ms": 15.1077,
+        "private_ws_MiB": 1.26562,
+        "commit_MiB": 85.4727,
+        "draw_p95_ms": 6.1533,
+        "long_commit_MiB": 42.1914,
+        "preview_p95_ms": 6.3392
+      },
+      {
+        "wake_ms": 22.9831,
+        "private_ws_MiB": 1.27344,
+        "commit_MiB": 84.0273,
+        "draw_p95_ms": 6.1506,
+        "long_commit_MiB": 42.043,
+        "preview_p95_ms": 6.2812
+      },
+      {
+        "wake_ms": 14.5811,
+        "private_ws_MiB": 1.26172,
+        "commit_MiB": 85.4375,
+        "draw_p95_ms": 6.1537,
+        "long_commit_MiB": 41.9062,
+        "preview_p95_ms": 6.305
+      }
+    ],
+    "search": [
+      {
+        "median_ms": 1.4294,
+        "p95_ms": 3.6935,
+        "cached_ms": 0.012,
+        "disk_MiB": 275.309
+      },
+      {
+        "median_ms": 1.5236,
+        "p95_ms": 4.4135,
+        "cached_ms": 0.0127,
+        "disk_MiB": 275.309
+      },
+      {
+        "median_ms": 1.2627,
+        "p95_ms": 3.4886,
+        "cached_ms": 0.0119,
+        "disk_MiB": 275.309
+      }
+    ]
+  },
+  "7.7.2": {
+    "search": [
+      {
+        "median_ms": 1.3671,
+        "p95_ms": 3.2903,
+        "cached_ms": 0.0121,
+        "disk_MiB": 275.309
+      },
+      {
+        "median_ms": 1.3721,
+        "p95_ms": 3.3669,
+        "cached_ms": 0.0116,
+        "disk_MiB": 275.309
+      },
+      {
+        "median_ms": 1.3098,
+        "p95_ms": 3.2977,
+        "cached_ms": 0.0122,
+        "disk_MiB": 275.309
+      }
+    ],
+    "gpu": [
+      {
+        "wake_ms": 15.1734,
+        "private_ws_MiB": 1.27734,
+        "commit_MiB": 86.1016,
+        "draw_p95_ms": 6.1611,
+        "long_commit_MiB": 41.8828,
+        "preview_p95_ms": 6.4601
+      },
+      {
+        "wake_ms": 14.2888,
+        "private_ws_MiB": 1.26562,
+        "commit_MiB": 84.9805,
+        "draw_p95_ms": 6.1587,
+        "long_commit_MiB": 42.4414,
+        "preview_p95_ms": 6.313
+      },
+      {
+        "wake_ms": 14.6907,
+        "private_ws_MiB": 1.28125,
+        "commit_MiB": 85.6914,
+        "draw_p95_ms": 6.1648,
+        "long_commit_MiB": 41.9258,
+        "preview_p95_ms": 6.3382
+      }
+    ]
+  }
+}

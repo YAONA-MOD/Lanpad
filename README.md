@@ -6,6 +6,24 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 ![岚启动台的示例应用布局](docs/assets/preview.webp)
 
+<!-- history:start -->
+## 性能实测与版本记录
+
+从 6.9.0 到 7.7.2，500 万条模拟记录的搜索中位耗时缩短 **72.2%**。另用 28 个示例应用测试，深度休眠后的唤醒准备时间缩短 **38.9%**。同一批文件名的索引从 244.59 MiB 增至 275.31 MiB，多占 30.72 MiB 磁盘空间。
+
+| 版本 | 搜索中位 ms | 搜索 P95 ms | 唤醒准备 ms | 休眠私有提交 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 6.6.0 | 5.09 | 8.92 | 29.76 | 83.79 |
+| 6.9.0 | 4.92 | 9.26 | 24.05 | 81.69 |
+| 7.7.0 | 1.35 | 3.46 | 15.29 | 85.44 |
+| 7.7.1 | 1.43 | 3.69 | 15.11 | 85.44 |
+| 7.7.2 | 1.37 | 3.30 | 14.69 | 85.69 |
+
+三轮取中位数。搜索只计匹配和结果提取，唤醒只计绘制资源准备。7.7.2 长期休眠释放缓存后，私有提交量降至 41.93 MiB。7.7.1 和 7.7.2 沿用 7.7.0 的搜索核心，补丁版本间的波动不代表搜索算法变化。
+
+[全部 15 个版本与测试方法](CHANGELOG.md) · [交互图表](https://lanpad.yhclai.cn/#performance) · [分轮数据](tools/benchmarks.json)
+<!-- history:end -->
+
 ## 安装
 
 下载最新正式版中的 **Lanpad-Setup.exe**，运行并确认安装。点「更改位置」可选安装目录。选择 D:\软件 会自动安装到 D:\软件\Lanpad，选中已有的 Lanpad 文件夹不会重复嵌套。默认位置为 `%LOCALAPPDATA%\Programs\Lanpad`，创建开始菜单快捷方式。无需注册。安装器暂无 Authenticode 签名，可用 PowerShell 的 `Get-FileHash .\Lanpad-Setup.exe -Algorithm SHA256` 与发布页校验值比对。
@@ -149,6 +167,11 @@ publish.cmd 编译程序和安装器，通过一次 SSH 连接向服务器请求
 - 服务器上的 /usr/local/sbin/lanpad-release 对应 tools/server_release.py，仅供获授权的 SSH 账户执行。依赖 Python 3 和 cryptography。私钥仅保存在服务器的 /var/lib/lanpad-publisher/signer.pem，部署前应安排该目录的受保护灾备。迁移服务器时须保留原密钥和公钥。不要将私钥放进网站或仓库。Windows 安装器的 Authenticode 签名与应用内校验相互独立。
 - 4.4.4 起使用 updates/windows-x64/v3/。保留 updates/windows-x64/ 和其 v2/ 子目录中的 stable.bin 及 Lanpad-4.4.4.lpu，供旧版升级。若需恢复旧入口，分别使用 4.4.4 发布页的 legacy、v2 清单和对应更新包，恢复成上述文件名。不要清空旧目录。服务端发布程序只在 4.4.4 这一过渡版接受三条通道的文件。
 - 静态官网位于 docs，可用 python -m http.server 8080 --directory docs 预览。tools/website.py 为自托管官网生成本地下载链接，GitHub Pages 镜像使用 GitHub Releases。
+
+### 更新日志与统计
+
+- 在 `tools/releases.json` 记录版本、发布日期、Windows 安装包字节数与更新说明。将同条件复测结果写入 `tools/benchmarks.json`。运行 `python tools/history.py` 同步官网、README 和 CHANGELOG，使用 `python tools/history.py --check` 检查一致性。
+- 自托管官网每分钟从 `stats.json` 读取汇总次数。服务器上的 `tools/site_stats.py` 增量读取官网 Nginx 日志，仅累计首页 GET 200/304 及安装包 GET 200 且响应字节数匹配已知安装包大小的请求。排除常见自动化工具、分段传输、内置更新与 GitHub 下载。浏览器直接复用缓存不会计数。次数不代表独立用户或成功安装量。
 
 ## 授权
 
