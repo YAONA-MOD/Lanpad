@@ -1,3 +1,4 @@
+ReleaseCard releaseCard;
 release::Preferences updatePrefs;
 release::Transfer download;
 future<release::Result> updateTask;
@@ -5,9 +6,7 @@ release::Info offered;
 wstring updateMessage;
 Motion updateToggle;
 bool downloading = false, manualCheck = false, pendingOffer = false;
-bool hasOffer() const {
-    return offered.version > release::current;
-}
+bool hasOffer() const { return offered.version > release::current; }
 void updateBalloon(const wstring &title, const wstring &body) {
     if (test || !win)
         return;
@@ -29,6 +28,7 @@ void beginTransfer(bool install, bool manual) {
     if (test || !win || (install && !hasOffer()))
         return;
     updateMessage.clear();
+    releaseCard.close();
     pendingOffer = false;
     downloading = install;
     manualCheck = manual;
@@ -45,12 +45,44 @@ void beginTransfer(bool install, bool manual) {
     wakeUntil = max(wakeUntil, t + .28);
 }
 void displayOffer() {
-    if (!pendingOffer || !hasOffer() || !visible || quick || ui.active() || captured || arranging || moving ||
-        !opened.empty() || searching() || !opening.to || !dockDown.empty())
+    if (test || !win || !pendingOffer || !hasOffer() || !updatePrefs.prompt(offered.version, time(nullptr)))
         return;
+    if (ui.settings() && hub == 20) {
+        pendingOffer = false;
+        return;
+    }
+    QUERY_USER_NOTIFICATION_STATE state{};
+    bool quiet = SUCCEEDED(SHQueryUserNotificationState(&state)) && state != QUNS_ACCEPTS_NOTIFICATIONS;
+    if (quiet || captured || moving || (visible && quick)) {
+        SetTimer(win, 82, 60000, nullptr);
+        return;
+    }
     pendingOffer = false;
-    openSettings();
-    setHub(20);
+    if (releaseCard.open(win, offered, reduced)) {
+        updatePrefs.notified = offered.version;
+        updatePrefs.save();
+    } else
+        updateBalloon(L"岚 " + release::label(offered.version) + L" 已发布",
+                      L"点击查看更新内容，确认后下载并重启。");
+}
+// Consume only the button actually released inside this card. Never use a
+// message parameter or notification text to choose the download target.
+void cardAction() {
+    int id = exchange(releaseCard.clicked, 0);
+    if (!id || !hasOffer() || updateTask.valid() || !updatePrefs.enabled ||
+        offered.version != releaseCard.clickedVersion)
+        return;
+    if (id == ReleaseCard::Later) {
+        updatePrefs.notified = 0;
+        updatePrefs.postponed = offered.version;
+        updatePrefs.remindAt = time(nullptr) + 86400;
+        if (!test && !updatePrefs.save())
+            updateBalloon(L"岚 · 稍后提醒", L"未能保存提醒时间，请检查目录权限。");
+    } else if (id == ReleaseCard::Update) {
+        beginTransfer(true, true);
+        if (!test && downloading)
+            updateBalloon(L"岚 · 正在更新", L"校验完成后将自动重启岚，保留布局和设置。");
+    }
 }
 void updatePoll() {
     if (visible && ui.settings() && (hub == 20 || hub == 8))
@@ -100,17 +132,12 @@ void updatePoll() {
     }
     if (!manualCheck && updatePrefs.prompt(offered.version, time(nullptr))) {
         pendingOffer = true;
-        if (ui.settings() && hub == 20)
-            pendingOffer = false;
-        if (!visible)
-            updateBalloon(L"岚 " + release::label(offered.version) + L" 可用",
-                          L"点击查看更新内容，确认后下载并重启。");
-        else if (!ui.active() && !captured && opening.to)
-            SetTimer(win, 82, 350, nullptr);
+        displayOffer();
     }
 }
 void updateAction(int id) {
     if (id == 540) {
+        releaseCard.close();
         setHub(20);
         pendingOffer = false;
         return;
@@ -122,10 +149,12 @@ void updateAction(int id) {
             notice(L"无法保存更新偏好");
             return;
         }
-        if (!updatePrefs.enabled)
+        if (!updatePrefs.enabled) {
             pendingOffer = false;
+            releaseCard.close();
+        }
         animate(updateToggle, float(updatePrefs.enabled), .28f, 4);
-        if (updatePrefs.enabled && !hasOffer())
+        if (updatePrefs.enabled)
             beginTransfer(false, false);
         return;
     }
@@ -148,6 +177,8 @@ void updateAction(int id) {
         return;
     auto before = updatePrefs;
     updatePrefs.skipped = id == 545 ? offered.version : 0;
+    updatePrefs.notified = 0;
+    updatePrefs.postponed = id == 544 ? offered.version : 0;
     updatePrefs.remindAt = id == 544 ? time(nullptr) + 86400 : 0;
     if (!test && !updatePrefs.save()) {
         updatePrefs = before;
@@ -155,12 +186,13 @@ void updateAction(int id) {
         return;
     }
     pendingOffer = false;
+    releaseCard.close();
     closeChrome();
     notice(id == 545 ? L"已跳过此版本，可手动检查更新" : L"将在 24 小时后提醒");
 }
 void updateSchedule() {
     KillTimer(win, 80);
-    SetTimer(win, 80, 6 * 60 * 60 * 1000, nullptr);
+    SetTimer(win, 80, 60 * 60 * 1000, nullptr);
     if (updatePrefs.enabled && !updateTask.valid() && !test)
         beginTransfer(false, false);
 }

@@ -16,9 +16,7 @@ struct Info {
 wstring label(DWORD v) {
     return to_wstring(v / 10000) + L"." + to_wstring(v / 100 % 100) + L"." + to_wstring(v % 100);
 }
-wstring package(DWORD v) {
-    return L"/updates/windows-x64/v3/Lanpad-" + label(v) + L".lpu";
-}
+wstring package(DWORD v) { return L"/updates/windows-x64/v3/Lanpad-" + label(v) + L".lpu"; }
 string hashOf(const Bytes &data) {
     BYTE out[32]{};
     BCRYPT_ALG_HANDLE alg{};
@@ -72,7 +70,7 @@ struct Transfer {
     atomic<DWORD> received{0};
     atomic<bool> cancel{false};
 };
-Bytes fetchHost(const wchar_t* domain,const wstring &path, size_t maxBytes, Transfer &state) {
+Bytes fetchHost(const wchar_t *domain, const wstring &path, size_t maxBytes, Transfer &state) {
     Http session{WinHttpOpen(L"Lanpad/Windows", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                              WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.h || !WinHttpSetTimeouts(session.h, 5000, 8000, 8000, 12000))
@@ -108,8 +106,8 @@ Bytes fetchHost(const wchar_t* domain,const wstring &path, size_t maxBytes, Tran
     }
     return {};
 }
-Bytes fetch(const wstring &path, size_t maxBytes, Transfer &state){
-    return fetchHost(server,path,maxBytes,state);
+Bytes fetch(const wstring &path, size_t maxBytes, Transfer &state) {
+    return fetchHost(server, path, maxBytes, state);
 }
 bool matches(const Info &info, const Bytes &bytes) {
     return info.version && bytes.size() == info.size && hashOf(bytes) == info.digest &&
@@ -164,22 +162,26 @@ Result transfer(Info target, Transfer &state, fs::path dir) {
 }
 struct Preferences {
     bool enabled = true;
-    DWORD skipped = 0;
+    DWORD skipped = 0, notified = 0, postponed = 0;
     long long remindAt = 0;
     bool prompt(DWORD version, long long stamp) const {
-        return enabled && version > current && skipped != version && stamp >= remindAt;
+        return enabled && version > current && skipped != version && notified != version &&
+               (stamp >= remindAt || (postponed && version > postponed));
     }
     void load() {
         auto v = lines(dataDir / L"updates.ini");
-        if (v.size() != 3)
+        if (v.size() != 3 && v.size() != 5)
             return;
         enabled = v[0] != L"0";
         skipped = _wtoi(v[1].c_str());
         remindAt = _wtoi64(v[2].c_str());
+        notified = v.size() == 5 ? _wtoi(v[3].c_str()) : 0;
+        postponed = v.size() == 5 ? _wtoi(v[4].c_str()) : 0;
     }
     bool save() const {
-        return atomicWrite(dataDir / L"updates.ini", to_wstring(enabled) + L"\n" + to_wstring(skipped) +
-                                                         L"\n" + to_wstring(remindAt) + L"\n");
+        return atomicWrite(dataDir / L"updates.ini",
+                           to_wstring(enabled) + L"\n" + to_wstring(skipped) + L"\n" + to_wstring(remindAt) +
+                               L"\n" + to_wstring(notified) + L"\n" + to_wstring(postponed) + L"\n");
     }
 };
 } // namespace release

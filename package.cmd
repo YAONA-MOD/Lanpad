@@ -9,4 +9,4 @@ for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio
 if not defined VSROOT exit /b 1
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul
 rc /nologo /fo build\setup.res src\setup.rc || exit /b 1
-cl /nologo /utf-8 /std:c++20 /EHsc /W4 /O2 /MT /DUNICODE /D_UNICODE /Fobuild\setup.obj /Fe:dist\Lanpad-Setup-7.7.0.exe src\setup.cpp build\setup.res /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib ole32.lib uuid.lib
+cl /nologo /utf-8 /std:c++20 /EHsc /W4 /O2 /MT /DUNICODE /D_UNICODE /Fobuild\setup.obj /Fe:dist\Lanpad-Setup-7.7.1.exe src\setup.cpp build\setup.res /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib ole32.lib uuid.lib

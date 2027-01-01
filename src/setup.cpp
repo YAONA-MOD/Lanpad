@@ -114,7 +114,7 @@ namespace ui {
 using namespace Gdiplus;
 constexpr int W = 580, H = 442;
 constexpr wchar_t title[] = L"岚 · 启动台安装程序";
-constexpr wchar_t version[] = L"7.7.0";
+constexpr wchar_t version[] = L"7.7.1";
 fs::path dir, initial;
 float scale = 1;
 HWND mainWindow, chooseBtn, primary, secondary;

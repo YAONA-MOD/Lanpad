@@ -111,6 +111,49 @@
                  {},
                  {L"示例更新 · 优化启动台图标的显示效果", L"提升多屏切换的稳定性", L"保留个人布局和设置"}};
     shot(L"offer44.png");
+    {
+        auto &card = u.releaseCard;
+        auto info = u.offered;
+        info.notes = {L"文件名和拼音搜索更快，支持预览常用图片与视频",
+                      L"修复全局搜索从单列展开预览时的卡顿和裁切",
+                      L"优化后台内存占用和休眠后的唤醒速度"};
+        expect(!card.open(nullptr, {}, true, true), "no notification for invalid version");
+        expect(card.open(nullptr, info, false, true) && !IsWindowVisible(card.hwnd) &&
+                   (GetWindowLongPtrW(card.hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE),
+               "no-activation native release card");
+        auto cardBitmap = u.r.bitmap(card.width, card.height, card.pixels);
+        u.r.begin();
+        auto dest = RectF(u.r.W - 434, u.r.H - card.H, u.r.W, u.r.H);
+        u.r.dc->DrawBitmap(cardBitmap.Get(), dest);
+        u.r.end(1);
+        u.r.png(outDir / L"release-card.png");
+        auto click = [&](int x, int y, bool press) {
+            SendMessageW(card.hwnd, press ? WM_LBUTTONDOWN : WM_LBUTTONUP, 0,
+                         MAKELPARAM(int(x * card.scale), int(y * card.scale)));
+        };
+        click(100, int(card.H - 60), true);
+        click(5, 5, false);
+        expect(card.hwnd && !card.clicked, "release outside cancels update");
+        click(320, int(card.H - 60), true);
+        click(320, int(card.H - 60), false);
+        u.updatePrefs.notified = info.version;
+        u.cardAction();
+        expect(!card.hwnd && !u.updatePrefs.prompt(info.version, time(nullptr)) &&
+                   u.updatePrefs.prompt(info.version, time(nullptr) + 86400) &&
+                   u.updatePrefs.prompt(info.version + 1, time(nullptr)), "version-specific snooze");
+        expect(card.open(nullptr, info, true, true), "reopen notification");
+        click(100, int(card.H - 60), true);
+        click(100, int(card.H - 60), false);
+        expect(card.clicked == 543 && card.clickedVersion == info.version, "update click targets displayed release");
+        u.cardAction();
+        u.updatePrefs.notified = info.version;
+        expect(!u.updatePrefs.prompt(info.version, time(nullptr) + 90000), "no duplicate release notification");
+        expect(card.open(nullptr, info, true, true), "open close test");
+        click(390, 45, true);
+        click(390, 45, false);
+        u.cardAction();
+        expect(!card.hwnd && !u.updateTask.valid(), "close card without download");
+    }
     u.runCommand(545);
     expect(u.updatePrefs.skipped == release::current + 1, "skip action");
     u.offered = {};

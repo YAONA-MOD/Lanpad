@@ -38,6 +38,7 @@ struct Grid {
     }
 };
 #include "online.h"
+#include "release_card.h"
 #include "apply.h"
 #include "widget.h"
 #include "removal.h"
@@ -2027,8 +2028,8 @@ struct Pad {
             ShowWindow(win, SW_SHOW);
         SetForegroundWindow(win);
         SetFocus(win);
-        if (!compact)
-            displayOffer();
+        if (pendingOffer)
+            SetTimer(win, 82, 800, nullptr);
         if(!compact && !ui.active() && resumeRemoval)
             presentRemoval({cx(),cy()});
         if (!hotkey)
@@ -2125,7 +2126,11 @@ struct Pad {
                 notice(L"已更新 " + to_wstring(w) + L" 个本地图标");
             wakeUntil = max(wakeUntil, t + .1);
             return 0;
+        case ReleaseCard::Action:
+            cardAction();
+            return 0;
         case WM_DESTROY:
+            releaseCard.close();
             if(files60)files60->builder.request_stop();
             clearThumb();
             if(removeProgress)removeProgress->cancel=true;
