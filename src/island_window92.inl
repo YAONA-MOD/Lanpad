@@ -1,0 +1,436 @@
+void readLyrics() {
+    if (!track.available || dialog)
+        return;
+    // The shell picker pumps a nested loop. The user can switch the island off there.
+    auto duringPicker = weak_from_this().lock();
+    ComPtr<IFileOpenDialog> pick;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pick))))
+        return;
+    COMDLG_FILTERSPEC spec = {L"同步歌词", L"*.lrc"};
+    pick->SetFileTypes(1, &spec);
+    pick->SetTitle(L"选择当前歌曲的本地歌词");
+    pick->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR | FOS_NODEREFERENCELINKS);
+    auto revision = track.revision;
+    dialog = true;
+    auto hr = pick->Show(window);
+    dialog = false;
+    double at = playing::clock();
+    if (!insideIsland)
+        leave(at);
+    if (FAILED(hr) || revision != track.revision)
+        return;
+    ComPtr<IShellItem> result;
+    PWSTR path = nullptr;
+    if (FAILED(pick->GetResult(&result)) || FAILED(result->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+        return;
+    fs::path name(path);
+    CoTaskMemFree(path);
+    if (!name.is_absolute() || PathIsUNCW(name.c_str()) || lower(name.extension().wstring()) != L".lrc" ||
+        GetDriveTypeW(name.root_path().c_str()) != DRIVE_FIXED) {
+        message(L"请选择本机的 .lrc 文件", at);
+        return;
+    }
+    ifstream f(name, ios::binary | ios::ate);
+    if (!f || f.tellg() <= 0 || f.tellg() > 524288) {
+        message(L"歌词文件不可用或超过 512 KB", at);
+        return;
+    }
+    string bytes(size_t(f.tellg()), 0);
+    f.seekg(0);
+    if (!f.read(bytes.data(), bytes.size()))
+        return;
+    auto parsed = parseLyrics(bytes);
+    if (parsed.empty()) {
+        message(L"没有找到歌词时间标记", at);
+        return;
+    }
+    lyrics = move(parsed);
+    lyricIndex = -1;
+    lyricFade.set(1);
+    go(lyricsOpen, 1, at, .32f);
+}
+void click(Hit target, double at) {
+    if (target == Body) {
+        expand(true, at);
+        return;
+    }
+    if (target == Output) {
+        if (INT_PTR(ShellExecuteW(nullptr, L"open", L"ms-settings:sound", nullptr, nullptr, SW_SHOWNORMAL)) <=
+            32)
+            message(L"未能打开声音设置", at);
+        return;
+    }
+    if (target == Words || target == CoverArt) {
+        if (lyrics.empty()) {
+            readLyrics();
+            return;
+        } else
+            go(lyricsOpen, lyricsOpen.to ? 0.f : 1.f, at, .35f);
+        return;
+    }
+    if (!source)
+        return;
+    using A = playing::Action;
+    if (target == Progress) {
+        seekTime = dragTime;
+        seekUntil = at + .9;
+        source->command(A::Seek, track.revision, seekTime);
+    } else if (target == Previous || target == Next || target == Toggle) {
+        nextDirection = target == Previous ? -1 : 1;
+        source->command(target == Previous ? A::Previous
+                        : target == Next   ? A::Next
+                                           : A::Toggle,
+                        track.revision);
+    }
+}
+void pointerDown(P p, double at) {
+    movePointer(p, at);
+    if (hot == Outside)
+        return;
+    down = pressed = hot;
+    downRevision = track.revision;
+    if (window)
+        SetCapture(window);
+    go(press, 1, at, .15f);
+    if (dragging()) {
+        dragTime = seekAt(p.x);
+        go(seekLift, 1, at, .16f);
+    }
+}
+void pointerUp(P p, double at) {
+    if (down == Outside)
+        return;
+    auto button = down;
+    if (dragging())
+        dragTime = seekAt(p.x);
+    bool accepted = downRevision == track.revision && (dragging() || hit(p, at) == down);
+    cancel(at);
+    if (shape(at).contains(p))
+        movePointer(p, at);
+    else
+        leave(at);
+    if (accepted) {
+        if (button != Body && button != Progress && !reduced && press.value(at) < .48f) {
+            press.set(.48f);
+            go(press, 0, at, .245f);
+        }
+        click(button, at);
+    }
+}
+void freeSurface() {
+    lens = {};
+    prior.texture.Reset();
+    cover.texture.Reset();
+    renderer.reset();
+}
+void createSurface(bool cpu = false, ID3D11Device *shared = nullptr, bool software = false) {
+    // Share the UI-thread device, never the launcher's differently compiled shader.
+    LensPass::Programs hint{};
+    hint.software = software;
+    auto device = make_unique<Renderer>();
+    device->init(window, lroundf(canvasW * scale), lroundf(canvasH * scale), cpu || forceCPU,
+                 window ? MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY) : nullptr, shared, &hint,
+                 nullptr, scale);
+    renderer = move(device);
+    if (window) {
+        // System acrylic samples the live background in DWM, not in the app.
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute(window, 20, &dark, sizeof(dark));
+        int square = 1;
+        DwmSetWindowAttribute(window, 33, &square, sizeof(square));
+        MARGINS margins = {-1, 0, 0, 0};
+        int transient = 3;
+        glass = SUCCEEDED(DwmExtendFrameIntoClientArea(window, &margins)) &&
+                SUCCEEDED(DwmSetWindowAttribute(window, 38, &transient, sizeof(transient)));
+    }
+}
+void updateRegion(double at, bool force = false) {
+    auto b = shape(at);
+    if (!force && last.half == b.half && last.height == b.height && last.radius == b.radius &&
+        last.shoulder == b.shoulder)
+        return;
+    HRGN region = b.region(scale);
+    if (!region)
+        return;
+    if (!SetWindowRgn(window, region, FALSE)) {
+        DeleteObject(region);
+        return;
+    }
+    last = b;
+}
+void dock() {
+    auto mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info = {sizeof(info)};
+    if (!GetMonitorInfoW(mon, &info))
+        return;
+    UINT dx = 96, dy = 96;
+    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
+    auto full = info.rcMonitor;
+    float density = min(dx / 96.f, float(full.right - full.left) / canvasW);
+    int width = lroundf(canvasW * density), height = lroundf(canvasH * density);
+    int left = full.left + (full.right - full.left - width) / 2;
+    if (scale != density)
+        freeSurface();
+    gripReady = false;
+    scale = density;
+    bounds = {left, full.top, left + width, full.top + height};
+    SetWindowPos(window, HWND_TOPMOST, left, full.top, width, height, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    updateRegion(playing::clock(), true);
+    dirty = true;
+}
+static bool blocked(HWND self) {
+    QUERY_USER_NOTIFICATION_STATE state{};
+    if (SUCCEEDED(SHQueryUserNotificationState(&state)) &&
+        (state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE ||
+         state == QUNS_NOT_PRESENT))
+        return true;
+    auto h = GetForegroundWindow();
+    if (!h || h == self || h == GetShellWindow() || h == GetDesktopWindow() || IsIconic(h))
+        return false;
+    wchar_t cls[96] = {};
+    GetClassNameW(h, cls, 96);
+    if (!wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"Shell_TrayWnd"))
+        return false;
+    RECT r{};
+    auto screen = MonitorFromWindow(self, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO m = {sizeof(m)};
+    if (IsZoomed(h) && (GetWindowLongPtrW(h, GWL_STYLE) & WS_CAPTION))
+        return false;
+    return GetMonitorInfoW(screen, &m) && GetWindowRect(h, &r) && r.left <= m.rcMonitor.left &&
+           r.top <= m.rcMonitor.top && r.right >= m.rcMonitor.right && r.bottom >= m.rcMonitor.bottom;
+}
+bool launcher = false, settling = false, paused = false, checkVisibility = true;
+void visibility(bool isLauncher, bool less) {
+    if (!window || dialog)
+        return;
+    if (launcher == isLauncher && reduced == less && !checkVisibility)
+        return;
+    checkVisibility = false;
+    if (less != reduced) {
+        reduced = less;
+        dirty = true;
+        if (reduced) {
+            for (auto m : {&flow, &media, &hover, &transition, &press, &play, &emphasis, &seekLift,
+                           &lyricsOpen, &toast, &lyricFade, &lightX, &lightY})
+                m->set(m->to);
+            for (auto &m : levels)
+                m.set(0);
+        }
+    }
+    launcher = isLauncher;
+    bool show = !isLauncher && !paused && !blocked(window);
+    if (source)
+        source->display(show, show && !reduced);
+    if (show == visible)
+        return;
+    visible = show;
+    if (!visible) {
+        if (grip)
+            ShowWindow(grip, SW_HIDE);
+        ShowWindow(window, SW_HIDE);
+        cancel(playing::clock());
+        hot = Outside;
+        insideIsland = false;
+        enterAt = leaveAt = 0;
+        flow.set(0);
+        hover.set(0);
+        lightX.set(cx);
+        lightY.set(0);
+        press.set(0);
+        seekLift.set(0);
+        KillTimer(window, 2);
+        SetTimer(window, 3, 5500, nullptr);
+    } else {
+        KillTimer(window, 3);
+        dirty = true;
+    }
+}
+void schedule(double at) {
+    double seconds = animated(at) ? .015 : 999;
+    for (double event : {enterAt, leaveAt, toastUntil, seekUntil})
+        if (event > 0)
+            seconds = min(seconds, event - at);
+    if (flow.to && track.playing && !dragging())
+        seconds = min(seconds, reduced ? .5 : .075);
+    if (seconds < 998)
+        SetTimer(window, 2, UINT(clamp(seconds * 1000. + 1, 10., 60000.)), nullptr);
+    else
+        KillTimer(window, 2);
+}
+bool pump(bool showing, bool less, ID3D11Device *shared = nullptr, bool softwareDevice = false) {
+    visibility(showing, less);
+    if (!visible || dialog)
+        return false;
+    double at = playing::clock();
+    bool render = tick(at);
+    bool moving = animated(at);
+    if (!render && !moving && !settling)
+        return false;
+    try {
+        if (resting(at) && prepareGrip()) {
+            if (!IsWindowVisible(grip))
+                ShowWindow(grip, SW_SHOWNOACTIVATE);
+            if (IsWindowVisible(window))
+                ShowWindow(window, SW_HIDE);
+            KillTimer(window, 2);
+            if (renderer)
+                SetTimer(window, 3, 5500, nullptr);
+            dirty = settling = false;
+            return false;
+        }
+        if (!renderer)
+            createSurface(false, shared, softwareDevice);
+        if (!IsWindowVisible(window))
+            at = playing::clock();
+        updateRegion(at);
+        paint(at);
+        revealPlayer(at);
+    } catch (...) {
+        bool software = forceCPU || (renderer && renderer->software);
+        freeSurface();
+        if (!software) {
+            forceCPU = true;
+            dirty = true;
+            return true;
+        }
+        ShowWindow(window, SW_HIDE);
+        visible = false;
+        paused = true;
+        if (source)
+            source->display(false, false);
+        return false;
+    }
+    // Shape / interaction frames stay vsync-paced. The 25 Hz peak history alone
+    // should not make the entire window run continuously at e.g. 165 Hz.
+    settling = moving || animated(playing::clock());
+    if (interacting(at))
+        return true;
+    schedule(at);
+    return false;
+}
+LRESULT event(UINT msg, WPARAM w, LPARAM l) {
+    double at = playing::clock();
+    P p = {GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale};
+    switch (msg) {
+    case playing::Changed:
+        if (source)
+            receive(source->read(), at);
+        return 0;
+    case WM_TIMER:
+        if (w == 1)
+            checkVisibility = true;
+        if (w == 2) {
+            KillTimer(window, 2);
+            dirty = true;
+        }
+        if (w == 3) {
+            KillTimer(window, 3);
+            if (!visible || (grip && IsWindowVisible(grip)))
+                freeSurface();
+        }
+        return 0;
+    case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
+    case WM_SETTINGCHANGE:
+        if (!dialog)
+            PostMessageW(window, WM_APP + 193, 0, 0);
+        return 0;
+    case WM_APP + 193:
+        dock();
+        checkVisibility = true;
+        return 0;
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        ValidateRect(window, nullptr);
+        dirty = true;
+        return 0;
+    case WM_NCHITTEST: {
+        POINT local = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        ScreenToClient(window, &local);
+        return shape(at).contains({local.x / scale, local.y / scale}) ? HTCLIENT : HTTRANSPARENT;
+    }
+    case WM_SETCURSOR:
+        SetCursor(LoadCursorW(nullptr, (hot == Outside || hot == Body) ? IDC_ARROW : IDC_HAND));
+        return TRUE;
+    case WM_MOUSEMOVE: {
+        TRACKMOUSEEVENT request = {sizeof(request), TME_LEAVE, window};
+        TrackMouseEvent(&request);
+        movePointer(p, at);
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        leave(at);
+        return 0;
+    case WM_LBUTTONDOWN:
+        pointerDown(p, at);
+        return 0;
+    case WM_LBUTTONUP:
+        pointerUp(p, at);
+        return 0;
+    case WM_RBUTTONUP:
+        if (track.available && hot == Words)
+            readLyrics();
+        return 0;
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+        if (down != Outside) {
+            cancel(at);
+            if (!insideIsland)
+                leave(at);
+        }
+        return 0;
+    case WM_CLOSE:
+        ShowWindow(window, SW_HIDE);
+        paused = true;
+        checkVisibility = true;
+        return 0;
+    default:
+        return DefWindowProcW(window, msg, w, l);
+    }
+}
+static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (msg == WM_NCCREATE)
+        SetWindowLongPtrW(h, GWLP_USERDATA, LONG_PTR(((CREATESTRUCTW *)l)->lpCreateParams));
+    auto self = reinterpret_cast<Island *>(GetWindowLongPtrW(h, GWLP_USERDATA));
+    if (!self || self->window != h)
+        return DefWindowProcW(h, msg, w, l);
+    try {
+        return self->event(msg, w, l);
+    } catch (...) {
+        self->dirty = true;
+        return 0;
+    }
+}
+bool create(bool useMedia = true) {
+    WNDCLASSW wc{};
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.lpszClassName = L"Lanpad.Island92";
+    wc.lpfnWndProc = proc;
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return false;
+    window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+                             wc.lpszClassName, L"岚 · 灵动岛", WS_POPUP, 0, 0, canvasW, canvasH, nullptr,
+                             nullptr, wc.hInstance, this);
+    if (!window)
+        return false;
+    transition.set(1);
+    dock();
+    if (useMedia)
+        source = playing::connect(window);
+    SetTimer(window, 1, 850, nullptr);
+    return true;
+}
+~Island() {
+    if (window)
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+    if (grip)
+        DestroyWindow(grip);
+    source.reset();
+    freeSurface();
+    if (window)
+        DestroyWindow(window);
+}

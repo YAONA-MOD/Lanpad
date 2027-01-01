@@ -10,6 +10,8 @@
         expect(u.hub == panelId - 770, "open center subpage");
         u.t += .6;
         u.draw();
+        if (panelId == 803)
+            shot(L"island-settings.png");
         if (panelId == 802)
             shot(L"shelf90.png");
         u.hubAction(226);
@@ -20,7 +22,7 @@
     u.quick = true;
     u.resultGroup = 0;
     for (auto term :
-         {L"效率中心", L"恢复工作区", L"电脑还有多少空间", L"图片转webp", L"关闭所有浏览器", L"左半屏"}) {
+         {L"效率中心", L"灵动岛", L"音乐播放器", L"桌面岛", L"恢复工作区", L"电脑还有多少空间", L"图片转webp", L"关闭所有浏览器", L"左半屏"}) {
         u.query = term;
         Keys keys;
         u.add90(keys);

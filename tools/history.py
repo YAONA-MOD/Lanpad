@@ -31,7 +31,7 @@ def size(row):
 
 def details(v):
     if v not in runs:
-        return ""
+        return next((r.get("measured", "") for r in releases if r["version"] == v), "")
     lines = []
     if "search" in runs[v]:
         lines.append(f'500 万条索引搜索中位耗时 {metric(v,"median_ms","search"):.2f} ms，P95 为 {metric(v,"p95_ms","search"):.2f} ms。')
@@ -112,7 +112,7 @@ def web():
         yield f'<details id="v{v}" data-series="{v.split(".")[0]}"{" open" if not i else ""}><summary><b>{v}</b><span>{escape(r["title"])}</span><time>{r["date"]}</time></summary>'
         yield f'<div class="note"><p>{escape(r["note"])}</p>'
         if details(v):
-            yield f'<p class="measured"><strong>实测</strong> {details(v)}</p>'
+            yield f'<p class="measured"><strong>实测</strong> {escape(details(v))}</p>'
         yield f'<div>Windows x64 · {size(r)} <a href="{REPO}/releases/tag/v{v}">GitHub 发布页 ↗</a></div></div></details>'
     yield '</div><button class="more-versions" hidden>展开全部版本</button></section>'
 

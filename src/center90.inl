@@ -69,6 +69,7 @@ void add90(Keys &keys) {
         return;
     auto add = [&](int id, wstring label, wstring hint = L"效率中心") {
         auto k = wstring(1, 31) + L"action90" + to_wstring(id);
+        if (find(keys.begin(), keys.end(), k) != keys.end()) return;
         index.extra[k] = {label, hint, L"", 0xe945};
         keys.insert(keys.begin(), k);
     };
@@ -85,7 +86,7 @@ void add90(Keys &keys) {
             }
     }
     static const pair<int, const wchar_t *> actions[] = {
-        {800, L"效率中心"},   {801, L"智能工作区"},   {802, L"文件中转站"},     {803, L"桌面岛"},
+        {800, L"效率中心"},   {801, L"智能工作区"},   {802, L"文件中转站"},     {803, L"灵动岛"}, {803,L"桌面岛"}, {803,L"音乐播放器"},
         {804, L"主题与图标"}, {805, L"本地扩展"},     {806, L"窗口管理"},       {803, L"剪贴板"},
         {810, L"保存工作区"}, {811, L"恢复工作区"},   {860, L"左半屏"},         {861, L"右半屏"},
         {862, L"窗口居中"},   {863, L"移动到下一屏"}, {864, L"关闭所有浏览器"}, {865, L"电脑还有多少空间"},
@@ -187,12 +188,11 @@ void action90(int id) {
         save90();
         break;
     case 834:
-        if (!islandOn90) {
-            islandOn90 = true;
-            syncIsland90();
-            save90();
-        }
         timer90 = timer90 ? 0 : now() + 1500;
+        if (!test) {
+            if (timer90) SetTimer(win,104,25*60*1000,nullptr);
+            else KillTimer(win,104);
+        }
         break;
     case 840:
         transfer(false, true);

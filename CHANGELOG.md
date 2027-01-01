@@ -38,6 +38,14 @@
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
 
+## [9.2.0 · 贴顶灵动岛与音乐控制](https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.2.0)
+
+2027-01-01 · Windows x64 · 3.67 MiB
+
+灵动岛吸附在主屏顶部，随指针展开，玻璃底色跟随封面变化。可控制 Windows 当前媒体会话、预览跳转时间、载入本地 LRC 歌词。搜索「灵动岛」即可开启，升级保留原开关。文件中转站和专注计时仍在效率中心。
+
+**实测** 6 档显示缩放下检查了 600 个轮廓样本。隐藏窗口展开测试的 75 帧中，窗口上沿始终为 0 像素。34 项灵动岛专项检查全部通过。
+
 ## [9.0.0 · 效率中心与工作区](https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.0.0)
 
 2027-01-01 · Windows x64 · 3.57 MiB

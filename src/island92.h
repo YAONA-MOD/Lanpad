@@ -1,0 +1,386 @@
+#pragma once
+#include <sstream>
+#include <cmath>
+#include <cwchar>
+namespace notch {
+
+struct Shape {
+    float cx, half, height, radius, shoulder, open;
+    float span(float y) const {
+        if (y < 0 || y >= height)
+            return 0;
+        if (y < shoulder)
+            return half + shoulder - sqrtf(max(0.f, y * (2 * shoulder - y)));
+        if (y <= height - radius)
+            return half;
+        float d = clamp1((y - height + radius) / radius);
+        return half - radius + radius * powf(max(0.f, 1 - powf(d, 2.5f)), .4f);
+    }
+    bool contains(P p) const { return p.y >= 0 && p.y < height && abs(p.x - cx) < span(p.y); }
+    HRGN region(float scale) const {
+        // Merge equal adjacent spans before creating one native input/blur region.
+        int rows = int(ceilf(height * scale));
+        vector<DWORD> buffer((sizeof(RGNDATAHEADER) + sizeof(RECT) * rows + 3) / 4);
+        auto data = reinterpret_cast<RGNDATA *>(buffer.data());
+        auto &head = data->rdh;
+        head.dwSize = sizeof(head);
+        head.iType = RDH_RECTANGLES;
+        head.rcBound = {LONG(cx * scale), 0, LONG(cx * scale), rows};
+        auto rects = reinterpret_cast<RECT *>(data->Buffer);
+        for (int y = 0; y < rows; y++) {
+            float w = span(min(height - .01f, (y + .5f) / scale));
+            LONG left = lroundf((cx - w) * scale), right = lroundf((cx + w) * scale);
+            if (head.nCount && rects[head.nCount - 1].left == left && rects[head.nCount - 1].right == right)
+                rects[head.nCount - 1].bottom = y + 1;
+            else
+                rects[head.nCount++] = {left, y, right, y + 1};
+            head.rcBound.left = min(head.rcBound.left, left);
+            head.rcBound.right = max(head.rcBound.right, right);
+        }
+        head.nRgnSize = head.nCount * sizeof(RECT);
+        return ExtCreateRegion(nullptr, sizeof(head) + head.nRgnSize, data);
+    }
+};
+using Lyrics = vector<pair<double, wstring>>;
+inline Lyrics parseLyrics(const string &bytes) {
+    Lyrics cues;
+    if (bytes.empty() || bytes.size() > 524288)
+        return cues;
+    wstring text;
+    if (bytes.starts_with("\xff\xfe")) {
+        text.resize((bytes.size() - 2) / 2);
+        memcpy(text.data(), bytes.data() + 2, text.size() * 2);
+    } else
+        text = wide(bytes);
+    if (text.starts_with(0xfeff))
+        text.erase(0, 1);
+    wistringstream stream(text);
+    int offset = 0;
+    for (wstring line; cues.size() < 2048 && getline(stream, line);) {
+        if (line.ends_with(L'\r'))
+            line.pop_back();
+        if (line.starts_with(L"[offset:")) {
+            offset = clamp(_wtoi(line.c_str() + 8), -60000, 60000);
+            continue;
+        }
+        size_t i = 0;
+        vector<double> times;
+        while (i < line.size() && line[i] == '[' && times.size() < 12) {
+            auto end = line.find(L']', i + 1);
+            if (end == wstring::npos || end - i > 16)
+                break;
+            auto stamp = line.substr(i + 1, end - i - 1);
+            auto colon = stamp.find(L':');
+            if (!colon || colon > 4 || colon + 1 == stamp.size() ||
+                stamp.find_first_not_of(L"0123456789") != colon)
+                break;
+            auto minutes = wcstoul(stamp.c_str(), nullptr, 10);
+            const wchar_t *start = stamp.c_str() + colon + 1;
+            wchar_t *tail = nullptr;
+            if (*start < L'0' || *start > L'9' ||
+                stamp.find_first_not_of(L"0123456789.", colon + 1) != wstring::npos)
+                break;
+            double seconds = wcstod(start, &tail);
+            if (*tail || seconds >= 60)
+                break;
+            times.push_back(minutes * 60. + seconds);
+            i = end + 1;
+        }
+        if (times.empty())
+            continue;
+        auto words = line.substr(i, 180);
+        for (auto time : times)
+            if (cues.size() < 2048)
+                cues.emplace_back(time, words);
+    }
+    for (auto &cue : cues)
+        cue.first -= offset * .001;
+    stable_sort(cues.begin(), cues.end(), [](auto &a, auto &b) { return a.first < b.first; });
+    return cues;
+}
+inline wstring timestamp(double v) {
+    auto seconds = int(clamp(v, 0., 3599999.));
+    wchar_t text[32];
+    if (seconds >= 3600)
+        swprintf_s(text, L"%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+    else
+        swprintf_s(text, L"%d:%02d", seconds / 60, seconds % 60);
+    return text;
+}
+struct Cover {
+    shared_ptr<const preview::Image> photo;
+    Bitmap texture;
+    array<float, 3> a{.30f, .56f, .78f}, b{.18f, .23f, .42f};
+    void prepare(const shared_ptr<const preview::Image> &art) {
+        if (art == photo)
+            return;
+        *this = Cover{};
+        photo = art;
+        if (!art || art->pixels.empty())
+            return;
+        float sum[2][3]{}, weights[2]{};
+        for (unsigned y = 0; y < art->h; y += 3)
+            for (unsigned x = 0; x < art->w; x += 3) {
+                auto c = art->pixels[y * art->w + x];
+                if ((c >> 24) < 180)
+                    continue;
+                float red = ((c >> 16) & 255) / 255.f, green = ((c >> 8) & 255) / 255.f,
+                      blue = (c & 255) / 255.f;
+                float chroma = max({red, green, blue}) - min({red, green, blue});
+                float weight = .014f + chroma * chroma * 3;
+                int k = (x * art->h + y * art->w) > art->w * art->h;
+                weights[k] += weight;
+                sum[k][0] += red * weight;
+                sum[k][1] += green * weight;
+                sum[k][2] += blue * weight;
+            }
+        for (int k = 0; k < 2; k++)
+            if (weights[k]) {
+                float mean = (sum[k][0] + sum[k][1] + sum[k][2]) / (weights[k] * 3);
+                for (int j = 0; j < 3; j++)
+                    (k ? b : a)[j] = clamp1(mean + (sum[k][j] / weights[k] - mean) * 1.48f);
+            }
+    }
+};
+struct Island : enable_shared_from_this<Island> {
+    static constexpr int canvasW = 494, canvasH = 270;
+    static constexpr float cx = canvasW / 2.f;
+    HWND window = nullptr;
+    bool reduced = false, insideIsland = false, visible = false, glass = false, dirty = false, dialog = false;
+    bool unavailable = false, forceCPU = false;
+    float scale = 1;
+    Motion lightX, lightY;
+    Island() { lightX.set(cx); }
+    RECT bounds{};
+    Shape last{};
+    unique_ptr<Renderer> renderer;
+    LensPass::Surface lens;
+    unique_ptr<playing::Controller> source;
+    playing::Track track, old;
+    Cover cover, prior;
+    Motion flow, media, hover, transition, press, play, emphasis, seekLift, lyricsOpen, toast, lyricFade;
+    array<Motion, 6> levels;
+    double enterAt = 0, leaveAt = 0, toastUntil = 0, seekUntil = 0, lastDraw = 0;
+    double dragTime = 0, seekTime = 0;
+    int direction = 1, nextDirection = 1;
+    enum Hit { Outside, Body, Previous, Toggle, Next, Progress, Words, Output, CoverArt };
+    Hit down = Outside, hot = Outside, pressed = Outside;
+    wstring tip;
+    Lyrics lyrics;
+    int lyricIndex = -1;
+    uint64_t downRevision = 0;
+    bool dragging() const { return down == Progress; }
+    void go(Motion &m, float goal, double at, float duration, int kind = 4) {
+        if (m.to == goal && !(reduced && m.active(at)))
+            return;
+        if (reduced)
+            m.set(goal);
+        else
+            m.go(goal, at, duration, kind);
+        dirty = true;
+    }
+    void expand(bool on, double at) {
+        enterAt = leaveAt = 0;
+        if (!on)
+            hot = Outside;
+        flow.bounce = 1.015f;
+        flow.damping = .99f;
+        go(flow, float(on), at, on ? .408f : .318f, on ? 4 : 3);
+        dirty = true;
+    }
+    Shape shape(double at) const {
+        float t = clamp(flow.value(at), -.024f, 1.075f), a = clamp1(media.value(at));
+        float m = smooth(a), look = clamp1(hover.value(at));
+        float x = t + .25f * t * (1 - t), y = t - .26f * t * (1 - t);
+        float w = lerp(100.f, 164.f, m), h = lerp(12.f, 38.f, m);
+        float stretch = look * (1 - clamp1(t));
+        w = lerp(w, lerp(230.f, 382.f, m), x) + stretch * 10;
+        h = lerp(h, lerp(62.f, 198.f + 32.f * lyricsOpen.value(at), m), y) + stretch * 3;
+        float shoulder = min(h * .36f, lerp(lerp(5.f, 12.f, m), 22.f, clamp1(t)));
+        float radius = min(h - shoulder, lerp(lerp(9.f, 20.f, m), 35.f, clamp1(t)));
+        return {cx, w * .5f, h, radius, shoulder, clamp1(t)};
+    }
+    void message(wstring text, double at) {
+        tip = move(text);
+        toastUntil = at + 1.85;
+        go(toast, 1, at, .22f);
+    }
+    void receive(const playing::Snapshot &s, double at) {
+        auto &next = s.track;
+        if (dragging() && !next.seek) {
+            cancel(at);
+            if (!insideIsland)
+                leave(at);
+        }
+        if (next.revision != track.revision || next.available != track.available) {
+            if (down != Outside) {
+                cancel(at);
+                if (!insideIsland)
+                    leave(at);
+            }
+            seekUntil = 0;
+            lyrics.clear();
+            lyricIndex = -1;
+            go(lyricsOpen, 0, at, .32f);
+            old = track;
+            prior = move(cover);
+            cover = {};
+            if (next.available && track.available && !reduced) {
+                direction = nextDirection;
+                transition.set(0);
+                go(transition, 1, at, .39f, 2);
+            } else
+                transition.set(1);
+            nextDirection = 1;
+            go(media, next.available ? 1.f : 0.f, at, .39f, 2);
+            toastUntil = 0;
+            toast.set(0);
+            dirty = true;
+        }
+        if (track.art != next.art || next.playing != track.playing || track.duration != next.duration ||
+            track.device != next.device || s.unavailable != unavailable || track.seek != next.seek ||
+            track.previous != next.previous || track.next != next.next || track.toggle != next.toggle ||
+            abs(track.elapsed(at) - next.elapsed(at)) > .5)
+            dirty = true;
+        track = next;
+        unavailable = s.unavailable;
+        cover.prepare(track.art);
+        if (s.failed) {
+            seekUntil = 0;
+            message(L"播放器未响应", at);
+        }
+        go(play, float(track.playing), at, .245f, 2);
+        for (size_t j = 0; j < levels.size(); j++)
+            go(levels[j], track.playing && !reduced ? s.levels[j] : 0.f, at, .126f, 1);
+    }
+    double elapsed(double at) const {
+        if (dragging())
+            return dragTime;
+        if (at < seekUntil)
+            return clamp(seekTime + (track.playing ? (at - seekUntil + .9) * track.rate : 0.), 0.,
+                         track.duration);
+        return track.elapsed(at);
+    }
+    float controlY() const { return 163; }
+    static constexpr float lineY = 103, halfBar = 165;
+    Hit hit(P p, double at) const {
+        auto b = shape(at);
+        if (!b.contains(p))
+            return Outside;
+        if (!track.available || b.open < .91f || !flow.to || media.value(at) < .92f)
+            return Body;
+        float x = p.x - cx;
+        if (abs(p.y - lineY) <= 13 && abs(x) <= halfBar + 6 && track.seek)
+            return Progress;
+        if (p.y >= 14 && p.y < 86 && x >= -169 && x <= -99)
+            return CoverArt;
+        if (abs(p.y - controlY()) <= 23) {
+            if (abs(x) <= 24 && track.toggle)
+                return Toggle;
+            if (abs(x + 65) < 23 && track.previous)
+                return Previous;
+            if (abs(x - 65) < 23 && track.next)
+                return Next;
+            if (abs(x + 150) < 21)
+                return Words;
+            if (abs(x - 150) < 21)
+                return Output;
+        }
+        return Body;
+    }
+    double seekAt(float x) const {
+        return clamp(double(clamp1((x - cx + halfBar) / (2 * halfBar))) * track.duration, track.minSeek,
+                     track.maxSeek);
+    }
+    void movePointer(P p, double at) {
+        // Smooth only the highlight. Input and the scrubber always use raw coordinates.
+        go(lightX, clamp(p.x, 0.f, float(canvasW)), at, .177f, 1);
+        go(lightY, clamp(p.y, 0.f, float(canvasH)), at, .177f, 1);
+        auto target = hit(p, at);
+        if (dragging()) {
+            dragTime = seekAt(p.x);
+            dirty = true;
+            return;
+        }
+        if (!insideIsland && target != Outside) {
+            insideIsland = true;
+            leaveAt = 0;
+            if (!flow.to)
+                enterAt = at + .145;
+            go(hover, 1, at, .25f);
+        }
+        if (hot != target) {
+            hot = target;
+            go(seekLift, float(hot == Progress), at, .24f);
+            emphasis.set(0);
+            go(emphasis, 1, at, .19f);
+        }
+        dirty = true;
+    }
+    void leave(double at) {
+        insideIsland = false;
+        enterAt = 0;
+        if (down != Outside || dialog)
+            return;
+        hot = Outside;
+        go(hover, 0, at, .25f);
+        go(lightX, cx, at, .28f, 1);
+        go(lightY, 0, at, .28f, 1);
+        go(seekLift, 0, at, .21f);
+        if (flow.to)
+            leaveAt = at + .25;
+    }
+    void cancel(double at) {
+        down = Outside;
+        if (window && GetCapture() == window)
+            ReleaseCapture();
+        go(press, 0, at, .245f);
+        go(seekLift, float(hot == Progress), at, .2f);
+        dirty = true;
+    }
+    bool tick(double at) {
+        if (enterAt && at >= enterAt && insideIsland)
+            expand(true, at);
+        if (leaveAt && at >= leaveAt && !insideIsland && down == Outside && !dialog)
+            expand(false, at);
+        if (toastUntil && at >= toastUntil) {
+            toastUntil = 0;
+            go(toast, 0, at, .18f, 2);
+        }
+        if (seekUntil && at >= seekUntil) {
+            seekUntil = 0;
+            dirty = true;
+        }
+        if (flow.to && !lyrics.empty()) {
+            auto pos = elapsed(at);
+            auto i = int(upper_bound(lyrics.begin(), lyrics.end(), pos,
+                                     [](double t, auto &line) { return t < line.first; }) -
+                         lyrics.begin()) -
+                     1;
+            if (i != lyricIndex) {
+                lyricIndex = i;
+                lyricFade.set(0);
+                go(lyricFade, 1, at, .24f, 2);
+            }
+        }
+        if (!transition.active(at) && !media.active(at) && (old.revision || prior.photo)) {
+            old = {};
+            prior = {};
+        }
+        return dirty || (flow.to && track.playing && at - lastDraw > .05);
+    }
+    bool interacting(double at) const {
+        for (auto m : {&flow, &media, &hover, &transition, &press, &play, &emphasis, &seekLift, &lyricsOpen,
+                       &toast, &lyricFade, &lightX, &lightY})
+            if (m->active(at))
+                return true;
+        return false;
+    }
+    bool animated(double at) const {
+        return interacting(at) || any_of(levels.begin(), levels.end(), [&](auto &m) { return m.active(at); });
+    }
+#include "island_paint92.inl"
+#include "island_idle92.inl"
+#include "island_window92.inl"
+};
+} // namespace notch

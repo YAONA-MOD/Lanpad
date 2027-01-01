@@ -2,6 +2,7 @@
 #include "../build/lens_vs.h"
 #include "../build/lens_ps.h"
 #include "../build/cpu_ps.h"
+#include "../build/island_ps.h"
 // D3D11 与 D2D 共用 GPU 纹理。各个材质的着色在 BeginDraw 前完成，避免来回读屏。
 struct LensPass {
     struct Surface {
@@ -32,7 +33,7 @@ struct LensPass {
     };
     bool software = false;
     bool started = false;
-    void init(ID3D11Device *d, float w, float h, float unit, bool cpu, const Programs *saved) {
+    void init(ID3D11Device *d, float w, float h, float unit, bool cpu, const Programs *saved, bool island = false) {
         software = cpu;
         W = w;
         H = h;
@@ -44,7 +45,8 @@ struct LensPass {
             ps = saved->pixel;
         } else {
             check(dev->CreateVertexShader(lensVS, sizeof(lensVS), nullptr, &vs));
-            check(dev->CreatePixelShader(cpu ? cpuPS : lensPS, cpu ? sizeof(cpuPS) : sizeof(lensPS), nullptr, &ps));
+            if(island) check(dev->CreatePixelShader(islandPS92,sizeof(islandPS92),nullptr,&ps));
+            else check(dev->CreatePixelShader(cpu ? cpuPS : lensPS, cpu ? sizeof(cpuPS) : sizeof(lensPS), nullptr, &ps));
         }
         D3D11_SAMPLER_DESC sd = {};
         sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -162,6 +164,9 @@ struct LensPass {
                                      accent,
                                      type == 10 ? swell : 0,
                                      type == 10 ? side : 0,tint,gloss,grain,depth};
+        render(s, uniforms, type);
+    }
+    void render(Surface &s,const array<float,24> &uniforms,int type) {
         if (s.valid && s.last == uniforms)
             return;
         s.valid = true;

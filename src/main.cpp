@@ -29,6 +29,8 @@ constexpr wchar_t ClassName[] = L"Lanpad.Native.Launcher.1";
 #include "media.h"
 #include "finder.h"
 #include "motion.h"
+#include "nowplaying.h"
+#include "island92.h"
 #include "chrome.h"
 struct Grid {
     int cols, rows;
@@ -2139,7 +2141,7 @@ struct Pad {
             cardAction();
             return 0;
         case WM_DESTROY:
-            if(island90) DestroyWindow(island90);
+            island.reset();
             RemoveClipboardFormatListener(win);
             releaseCard.close();
             if(files60)files60->builder.request_stop();
@@ -2297,6 +2299,7 @@ struct Pad {
             return 0;
         case WM_CLIPBOARDUPDATE: captureClip90(); return 0;
         case WM_TIMER:
+            if(w==104){ KillTimer(win,104); timer90=0; MessageBeep(MB_OK); return 0; }
             if(w==103){finishExtension90();return 0;}
             if(w==101){restore90(); return 0;}
             if(w==102){finishShelf90();return 0;}
@@ -3587,12 +3590,16 @@ int run(HINSTANCE instance, wstring args) {
             pad.scheduleBar();
             pad.queueIcons();
         }
+        bool islandAnimating = pad.island && pad.island->pump(
+            pad.visible, pad.reduced, pad.r.gpu ? pad.r.gpu.Get() : pad.parked.Get(),
+            pad.r.gpu ? pad.r.software : pad.programs.software);
         // Present(1) 跟随显示器垂直同步；静止或收起时等待系统消息，不空转。
         if ((pad.visible || pad.desktopBar) && pad.wakeUntil > 0) {
             pad.draw();
             if (pad.t >= pad.wakeUntil)
                 pad.wakeUntil = 0;
-        } else if (!pad.visible && !pad.desktopBar && pad.lowMemory77 &&
+        } else if(islandAnimating) continue;
+        else if (!pad.visible && !pad.desktopBar && pad.lowMemory77 &&
                    (pad.parked || pad.r.dc) && pad.opt[Pad::Energy] && !pad.pressureHandled77) {
             // Wake on memory pressure, without a background polling timer.
             if (MsgWaitForMultipleObjectsEx(1, &pad.lowMemory77, INFINITE, QS_ALLINPUT,

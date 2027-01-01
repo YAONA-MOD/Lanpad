@@ -99,7 +99,7 @@ void dragShelf90() {
         return;
     menu = true;
     DWORD result = 0;
-    SHDoDragDrop(island90, obj.Get(), nullptr, DROPEFFECT_COPY, &result);
+    SHDoDragDrop(win, obj.Get(), nullptr, DROPEFFECT_COPY, &result);
     menu = false;
 }
 void finishShelf90() {

@@ -42,14 +42,14 @@
   </header>
   <div class="hero section">
   <div class="intro">
-    <a class="version" href="#updates"><i></i><span data-version>v9.0.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
+    <a class="version" href="#updates"><i></i><span data-version>v9.2.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
     <h1>岚<span>·</span>启动台</h1>
     <p>轻巧的 Windows 原生启动台。<br>找到文件，预览设计稿，一键恢复工作区。</p>
     <div class="actions">
       <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载 Windows 版</a>
       <button class="watch pill" data-start="0" aria-haspopup="dialog"><svg><use href="#play"/></svg>观看宣传片 <span>02:09</span></button>
     </div>
-    <div class="meta">Windows x64 <b>·</b> <span data-size>3.57 MiB</span> <b>·</b> 免费开源</div>
+    <div class="meta">Windows x64 <b>·</b> <span data-size>3.67 MiB</span> <b>·</b> 免费开源</div>
     <a class="traffic" href="#counting" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>官网浏览 <strong data-views></strong></span><b></b>
@@ -94,7 +94,7 @@
 </section>
 <section class="section studio" id="studio" aria-labelledby="try-title">
   <div class="studio-intro">
-    <small>LANPAD 9.0</small>
+    <small>LANPAD 9.2</small>
     <h2 id="try-title">从找到文件，<br>到接着工作。</h2>
     <p>选一份设计稿，加入中转站，再把文件打包。演示使用示例文件，不会读取你的电脑。</p>
     <div class="studio-tabs" role="group" aria-label="交互演示场景">
@@ -177,14 +177,18 @@
 <a href="https://github.com/YAONA-MOD/Lanpad/blob/main/CHANGELOG.md">完整数据与复测步骤 ↗</a></details></div></section>
 <section class="section history" id="updates" aria-labelledby="log-title">
 <div class="history-head"><h2 id="log-title">更新日志</h2><div class="switches" hidden role="group" aria-label="按主版本筛选">
-<button data-major="" aria-pressed="true">全部 16</button>
+<button data-major="" aria-pressed="true">全部 17</button>
 <button data-major="9" aria-pressed="false">9.x</button>
 <button data-major="7" aria-pressed="false">7.x</button>
 <button data-major="6" aria-pressed="false">6.x</button>
 <button data-major="5" aria-pressed="false">5.x</button>
 <button data-major="4" aria-pressed="false">4.x</button>
 </div></div><div class="entries">
-<details id="v9.0.0" data-series="9" open><summary><b>9.0.0</b><span>效率中心与工作区</span><time>2027-01-01</time></summary>
+<details id="v9.2.0" data-series="9" open><summary><b>9.2.0</b><span>贴顶灵动岛与音乐控制</span><time>2027-01-01</time></summary>
+<div class="note"><p>灵动岛吸附在主屏顶部，随指针展开，玻璃底色跟随封面变化。可控制 Windows 当前媒体会话、预览跳转时间、载入本地 LRC 歌词。搜索「灵动岛」即可开启，升级保留原开关。文件中转站和专注计时仍在效率中心。</p>
+<p class="measured"><strong>实测</strong> 6 档显示缩放下检查了 600 个轮廓样本。隐藏窗口展开测试的 75 帧中，窗口上沿始终为 0 像素。34 项灵动岛专项检查全部通过。</p>
+<div>Windows x64 · 3.67 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.2.0">GitHub 发布页 ↗</a></div></div></details>
+<details id="v9.0.0" data-series="9"><summary><b>9.0.0</b><span>效率中心与工作区</span><time>2027-01-01</time></summary>
 <div class="note"><p>合并 7.8 至 9.0 的升级。玻璃高光随指针移动，面板与拖动回弹保留速度。搜索支持「昨天修改的 PSD」等条件，可预览代码、模型和压缩包。新增三组工作区、文件中转站、桌面岛、临时剪贴板、分屏和本地快捷指令。首次升级会在后台重建索引。</p>
 <p class="measured"><strong>实测</strong> 500 万条索引搜索中位耗时 1.14 ms，P95 为 2.73 ms。深度休眠唤醒准备 13.40 ms，休眠私有提交量 85.73 MiB。相较 7.7.2，搜索中位耗时缩短 16.8%，唤醒准备耗时缩短 8.8%。同一批文件名的索引从 275.31 MiB 降至 265.77 MiB，节省 9.54 MiB 磁盘空间。释放缓存后私有提交量从 41.93 MiB 变为 42.41 MiB。单列切换预览的 129 帧测试未发现裁切，帧耗时 P95 为 6.36 ms。</p>
 <div>Windows x64 · 3.57 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.0.0">GitHub 发布页 ↗</a></div></div></details>
@@ -244,7 +248,7 @@
   <div class="downloadPanel">
     <img class="appmark" src="./assets/lan.png?v=772" width="72" height="72" loading="lazy" alt="">
     <h2>安装岚启动台</h2>
-    <p><span data-version>v9.0.0</span>　Windows x64　<span data-size>3.57 MiB</span></p>
+    <p><span data-version>v9.2.0</span>　Windows x64　<span data-size>3.67 MiB</span></p>
     <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载最新安装包</a>
     <p class="verify"><a href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a></p>
   </div>
@@ -272,13 +276,14 @@
   <div class="faq-heading"><h2>常见问题</h2><a href="https://github.com/YAONA-MOD/Lanpad/issues" target="_blank" rel="noopener">在 GitHub 上提问 <svg><use href="#external"/></svg></a></div>
   <div class="answers">
   <details id="counting" hidden><summary>浏览和下载次数怎么统计？</summary><p>自 <span data-since></span> 起，按官网服务器日志汇总，约每分钟更新。首页成功请求或缓存验证各计一次，刷新可能重复计数。下载只计官网完整返回的安装包，不含分段传输、内置更新和 GitHub 下载。已过滤常见机器人和自动化工具，次数不等于人数或安装量。统计文件只公开汇总次数、最近七天的每日计数和时间。<br>最近更新于 <span data-updated></span>（北京时间）。</p></details>
-  <details><summary>9.0 如何使用效率中心？</summary><p>打开设置左下角的「效率中心」，或在全局搜索中输入「效率中心」。文件中转站最多保存 64 条本地路径，退出后清空。桌面岛、纯文本剪贴板和顺序建议均需主动开启。工作区恢复已识别的应用与窗口布局，不能代替保存未完成的文档。</p></details>
+  <details><summary>如何开启灵动岛和音乐控制？</summary><p>按 Ctrl + Alt + K 搜索「灵动岛」，开启「灵动岛 · 音乐播放器」。收起启动台，把鼠标移到主屏顶部中央。封面、时长和切歌能力由当前播放器提供。点击歌词图标可载入本地 LRC 文件。波形显示默认输出设备的混合音量。</p></details>
+  <details><summary>如何使用效率中心？</summary><p>打开设置左下角的「效率中心」，或在全局搜索中输入「效率中心」。文件中转站最多保存 64 条本地路径，退出后清空。灵动岛、纯文本剪贴板和顺序建议均需主动开启。工作区恢复已识别的应用与窗口布局，不能代替保存未完成的文档。</p></details>
   <details><summary>为什么有的文件没有预览？</summary><p>预览优先读取内嵌缩略图或文件摘要。压缩包和 Office 文本摘录需要系统压缩组件，AI 需要兼容 PDF，EPS 需要内嵌 TIFF。3D 模型仅预览部分三角面。WebP 批量转换需自行选择 FFmpeg，PNG 转换使用内置编码器。</p></details>
   <details><summary>需要注册账号或付费吗？</summary><p>无需注册，下载后即可使用。岚采用 MIT 许可证开放源代码，可在 <a href="https://github.com/YAONA-MOD/Lanpad">GitHub 仓库</a>查看、修改和构建。</p></details>
   <details><summary>安装后怎么找到我的应用？</summary><p>按 Ctrl + Alt + J 唤起，直接键入名称即可搜索。岚会先检查开始菜单、桌面、打包应用和注册表，再在后台扫描本地磁盘。以后优先检查有变化的目录。在「设置 → 应用管理 → 应用来源与筛选」可查看进度、暂停扫描或排除目录。找不到的应用还可以到「自动隐藏的应用」里查看。</p></details>
   <details><summary>重复的应用图标去哪了？</summary><p>岚会自动折叠识别出的重复入口，保留不同版本和独立功能。打开「设置 → 应用管理 → 应用资料库」，可搜索安装路径、指定默认版本，或批量恢复已隐藏的入口。程序文件和原有布局都会保留。</p></details>
   <details><summary>如何调整玻璃效果和桌面组件？</summary><p>打开「设置 → 外观 → 玻璃与色彩」，调整色调、高光、颗粒和厚度。到「布局 → 桌面小组件」开启时钟、周历或性能监控。天气默认关闭，启用后会向 Open-Meteo 发送所选城市的坐标，免费接口仅供非商业使用。</p></details>
-  <details><summary>怎么调整后台内存和唤醒速度？</summary><p>在「设置 → 系统 → 性能与资源」选择节能、均衡或极速。节能会更早释放绘制资源，极速会把缓存保留更久。如果刚升级到 9.0，岚会在后台重建一次文件索引，完成后即可搜索全部已收录的文件。</p></details>
+  <details><summary>怎么调整后台内存和唤醒速度？</summary><p>在「设置 → 系统 → 性能与资源」选择节能、均衡或极速。节能会更早释放绘制资源，极速会把缓存保留更久。如果从 9.0 以前的版本升级，岚会在后台重建一次文件索引，完成后即可搜索全部已收录的文件。</p></details>
   <details><summary>怎样更新到新版本？</summary><p>7.7.1 起，开启自动检查后，岚会在启动时和运行期间每小时检查新版。发现更新后，屏幕右下角会显示更新说明。可选择立即更新或 24 小时后提醒。你也可以打开「设置 → 系统 → 软件更新」，确认后下载并重启。4.4.0 至 4.4.3 请先升级到 4.4.4，重启后再检查一次。4.3.1 及更早版本请先从托盘退出，再运行一次新版安装包。原位升级会保留布局，换目录前请先导出布局。</p></details>
   <details><summary>搜索会上传我的文件吗？</summary><p>应用索引和搜索在本机完成。正文搜索默认关闭，启用后只读取所选项目目录中支持的文本内容。</p></details>
   <details><summary>如果下载没有开始怎么办？</summary><p>请在 Windows 电脑上访问 <a href="https://github.com/YAONA-MOD/Lanpad/releases/latest">GitHub 最新正式版</a>，在 Assets 中下载 Lanpad-Setup.exe。浏览器只会下载文件，安装需要你在本机确认。</p></details>

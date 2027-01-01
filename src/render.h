@@ -136,7 +136,7 @@ struct Renderer {
     bool software = false;
     float lastOpacity = -1;
     void init(HWND win, UINT w, UINT h, bool fallback = false, HMONITOR mon = nullptr,
-              ID3D11Device *reuse = nullptr, const LensPass::Programs *programs = nullptr, IDCompositionDevice *connection=nullptr) {
+              ID3D11Device *reuse = nullptr, const LensPass::Programs *programs = nullptr, IDCompositionDevice *connection=nullptr, float islandScale=0) {
         window = win;
         width = w;
         height = h;
@@ -144,6 +144,7 @@ struct Renderer {
         UINT dxScale = 96, dyScale = 96;
         if (mon && SUCCEEDED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dxScale, &dyScale)))
             unit = min(unit, max(1.6f, 1.18f * dxScale / 96.f));
+        if (islandScale>0) unit=islandScale;
         W = w / unit;
         H = h / unit;
         auto create = [&](D3D_DRIVER_TYPE type) {
@@ -160,7 +161,7 @@ struct Renderer {
         }
         if (software)
             blurScale = .35f;
-        liquid.init(gpu.Get(), W, H, unit, software, gpu.Get() == reuse ? programs : nullptr);
+        liquid.init(gpu.Get(), W, H, unit, software, gpu.Get() == reuse ? programs : nullptr, islandScale>0);
         ComPtr<IDXGIDevice1> dx;
         check(gpu.As(&dx));
         ComPtr<IDXGIAdapter> adapterInfo;
@@ -219,6 +220,7 @@ struct Renderer {
             check(dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &screen));
         } else
             screen = target(w, h);
+        if (islandScale>0) return;
         // Share immutable coverage pixels between device recreations.
         static const auto shapes = [] {
             vector<UINT32> mask(160 * 160);

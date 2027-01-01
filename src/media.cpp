@@ -35,6 +35,15 @@
 #include <atomic>
 #include <sstream>
 #include "media.h"
+#include "nowplaying.h"
+#include <winrt/Windows.Media.Control.h>
+#include <mmdeviceapi.h>
+#include <endpointvolume.h>
+#include <functiondiscoverykeys_devpkey.h>
+#include <mutex>
+#include <condition_variable>
+#include <thread>
+#include <deque>
 #pragma comment(lib, "windowsapp.lib")
 #pragma comment(lib, "mfreadwrite.lib")
 #pragma comment(lib, "mfplat.lib")
@@ -618,3 +627,4 @@ Content load(const std::wstring &path, int page, bool folder, bool audio, bool r
     return out;
 }
 } // namespace preview
+#include "nowplaying.inl"
