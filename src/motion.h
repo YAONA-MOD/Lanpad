@@ -20,6 +20,12 @@ struct Motion {
         if (t <= start)
             return {from, v0};
         float s = float((t - start) / duration), delta = from - to;
+        // 液滴的几何形变另有回弹。三次 Hermite 让任务中断时的速度连续。
+        if (kind == 5) {
+            float u = 1 - s;
+            return {lerp(from, to, smooth(s)) + v0 * duration * s * u * u,
+                    -delta * 6 * s * u / duration + v0 * u * (1 - 3 * s)};
+        }
         if (kind == 2)
             return {lerp(from, to, smooth(s)), -delta * 6 * s * (1 - s) / duration};
         float decay = kind == 1 ? 9.4f : kind == 4 ? 7.9f : 7.60f;

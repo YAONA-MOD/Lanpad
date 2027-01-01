@@ -1,5 +1,8 @@
 HWND owner = nullptr;
 Agenda agenda;
+Motion peek, taskFill, swapTask, counterFade;
+Status lastTask;
+wstring priorValue;
 Motion alertMotion, levelMotion, activityMotion, agendaMotion, dayMotion, alertSize;
 bool levelOnly() const {
     return alert.icon == 0xe767 || alert.icon == 0xe74f || alert.icon == 0xe706;
@@ -42,8 +45,14 @@ float calendarAmount(double at) const {
 void flash(Status note, double at) {
     if (!note.icon)
         return;
-    if (note.icon != alert.icon || !alertMotion.to)
+    if (note.icon != alert.icon || !alertMotion.to) {
         levelMotion.set(0);
+        counterFade.set(1);
+    } else if (note.value != alert.value) {
+        priorValue = alert.value;
+        counterFade.set(0);
+        go(counterFade, 1, at, .156f, 2);
+    }
     alert = move(note);
     alertUntil = at + 2.05;
     float width = levelOnly() ? 221.f : (alert.title.size() > 7 ? 282.f : 211.f);
@@ -112,16 +121,29 @@ void updateActivity(double at, bool advance = false) {
             jobs[count++] = s;
     if (!count) {
         taskIndex = 0;
-        go(activityMotion, 0, at, .32f);
+        go(peek, 0, at, .14f, 1);
+        go(activityMotion, 0, at, .39f, 5);
         return;
     }
     taskIndex = (taskIndex + int(advance)) % count;
     auto next = *jobs[taskIndex];
     if (active != next) {
+        bool replacing = active.icon && (active.icon != next.icon || active.title != next.title);
+        if (replacing && live(at) > .4f && !reduced) {
+            lastTask = active;
+            swapTask.set(0);
+            go(swapTask, 1, at, .246f, 2);
+        } else if (!activityMotion.to || !active.icon) {
+            swapTask.set(1);
+        }
+        if (replacing || !activityMotion.to)
+            taskFill.set(max(0.f, next.level));
+        else
+            go(taskFill, max(0.f, next.level), at, .19f, 1);
         active = move(next);
         dirty = true;
     }
-    go(activityMotion, 1, at, .37f);
+    go(activityMotion, 1, at, .45f, 5);
 }
 void calendarTick(time_t stamp, double at) {
     auto day = localDay(stamp);
@@ -202,11 +224,21 @@ void requestSearch() {
     if (owner && !dialog)
         PostMessageW(owner, SearchRequest, 0, 0);
 }
+// 先鼓起，再拉细，最后脱离。回收沿同一条轨迹，悬停时向外让出读数空间。
 Shape satellite(double at) const {
-    float t =
-        live(at) * clamp1(media.value(at)) * (1 - banner(at)) * (1 - smooth(clamp1(flow.value(at)) / .46f));
-    float x = cx + shape(at).half;
-    return {x + lerp(-22.f, 46.f, t), 36.f * t, 34.f * t, 17.f * t, 0.f, t, 19.f - 17.f * t};
+    auto b = shape(at);
+    float t = live(at) * clamp1(media.value(at)) * (1 - banner(at)) * (1 - smooth(b.open / .55f));
+    if (t <= .001f)
+        return {};
+    float bloom = smooth(t / .58f), detached = smooth((t - .62f) / .32f);
+    float settle = smooth((t - .72f) / .14f) * (1 - smooth((t - .86f) / .14f));
+    float gap = -26 + 32 * smooth(t / .63f) + 4 * detached + 1.75f * settle;
+    float cy = min(b.height * .5f, 19.5f);
+    float r = min(cy - 1.5f, 17 * bloom + .55f * settle);
+    float readout = clamp1(peek.value(at)) * detached;
+    float half = r + bloom * (1.25f + 2.4f * (1 - detached)) + 18.f * readout;
+    float neck = 15.f * bloom * smooth((10 - gap) / 2.5f);
+    return {cx + b.half + gap + half, half, 2 * r, r, 0, t, cy - r, neck};
 }
 Hit calendarHit(P p) const {
     float x = p.x - cx;

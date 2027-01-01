@@ -274,5 +274,59 @@
         "preview_p95_ms": 6.3639
       }
     ]
+  },
+  "9.7.0": {
+    "split_gpu": [
+      {
+        "frames": 240,
+        "median_ms": 0.5639,
+        "p95_ms": 0.9944,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 0.8305,
+        "p95_ms": 1.6032,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 0.5515,
+        "p95_ms": 0.9836,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      }
+    ],
+    "split_cpu": [
+      {
+        "frames": 240,
+        "median_ms": 4.0356,
+        "p95_ms": 4.982,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 4.0055,
+        "p95_ms": 4.4677,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 4.0061,
+        "p95_ms": 4.5114,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      }
+    ]
   }
 }

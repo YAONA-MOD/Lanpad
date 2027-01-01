@@ -126,7 +126,6 @@ void pointerUp(P p, double at) {
 }
 void freeSurface() {
     lens = {};
-    badgeLens = {};
     prior.texture.Reset();
     cover.texture.Reset();
     renderer.reset();
@@ -147,19 +146,13 @@ void createSurface(bool cpu = false, ID3D11Device *shared = nullptr, bool softwa
 void updateRegion(double at, bool force = false) {
     auto b = shape(at);
     auto badge = satellite(at);
-    if (!force && badge.open == lastBadge.open && badge.cx == lastBadge.cx && last.half == b.half &&
+    if (!force && badge.open == lastBadge.open && badge.cx == lastBadge.cx && badge.half == lastBadge.half &&
+        badge.height == lastBadge.height && badge.inset == lastBadge.inset && last.half == b.half &&
         last.height == b.height && last.radius == b.radius && last.shoulder == b.shoulder)
         return;
-    HRGN region = b.region(scale);
+    HRGN region = b.joinedRegion(scale, badge);
     if (!region)
         return;
-    if (badge.open > .05f) {
-        auto part = badge.region(scale);
-        if (part) {
-            CombineRgn(region, region, part, RGN_OR);
-            DeleteObject(part);
-        }
-    }
     if (!SetWindowRgn(window, region, FALSE)) {
         DeleteObject(region);
         return;
@@ -219,9 +212,10 @@ void visibility(bool isLauncher, bool less) {
         reduced = less;
         dirty = true;
         if (reduced) {
-            for (auto m : {&flow, &media, &hover, &transition, &press, &play, &emphasis, &seekLift,
-                           &lyricsOpen, &toast, &lyricFade, &lightX, &lightY, &alertMotion, &activityMotion,
-                           &levelMotion, &agendaMotion, &dayMotion, &alertSize})
+            for (auto m : {&flow,      &reveal,    &media,       &hover,          &transition,  &press,
+                           &play,      &emphasis,  &seekLift,    &lyricsOpen,     &toast,       &lyricFade,
+                           &lightX,    &lightY,    &alertMotion, &activityMotion, &levelMotion, &agendaMotion,
+                           &dayMotion, &alertSize, &peek,        &taskFill,       &swapTask,    &counterFade})
                 m->set(m->to);
             for (auto &m : levels)
                 m.set(0);
@@ -246,7 +240,9 @@ void visibility(bool isLauncher, bool less) {
         calendarTab = false;
         agendaMotion.set(0);
         flow.set(0);
+        reveal.set(0);
         hover.set(0);
+        peek.set(0);
         lightX.set(cx);
         lightY.set(0);
         press.set(0);

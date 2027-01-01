@@ -221,10 +221,63 @@ static int verify(bool film) {
         expect(split.hit(badge, 1.5) == Island::Badge &&
                    split.hit({x + Island::compactWidth / 2 + 5, 18}, 1.5) == Island::Outside,
                "satellite and gap hit testing");
-        split.pointerDown(badge, 1.5);
-        split.tick(1.7);
+        // 分裂和融合都要经过细颈，静止后的间隙必须完整穿透。
+        for (float scale : {1.f, 1.25f, 1.5f, 1.75f, 2.f, 2.5f}) {
+            bool valid = true, bridge = false, gap = false;
+            for (int j = 0; j <= 90; ++j) {
+                double at = 1. + j * .005;
+                auto main = split.shape(at), drop = split.satellite(at);
+                auto region = main.joinedRegion(scale, drop);
+                valid &= region && PtInRegion(region, int(x * scale), 0);
+                if (drop.open > .5f) {
+                    float distance = drop.cx - drop.half - (x + main.half);
+                    int mid = int((x + main.half + distance / 2) * scale);
+                    int y = int(19.f * scale);
+                    bool joined = PtInRegion(region, mid, y);
+                    if (distance > 3 && distance < 5) {
+                        bridge = true;
+                        valid &= joined &&
+                                 split.hit({(mid + .5f) / scale, (y + .5f) / scale}, at) != Island::Outside;
+                    }
+                    if (distance > 9) {
+                        gap = true;
+                        valid &= !joined &&
+                                 split.hit({(mid + .5f) / scale, (y + .5f) / scale}, at) == Island::Outside;
+                    }
+                    valid &= PtInRegion(region, int(drop.cx * scale), y) != FALSE;
+                }
+                DeleteObject(region);
+            }
+            expect(valid && bridge && gap, "liquid bridge and separated input masks at DPI");
+        }
+        {
+            Island reverse;
+            reverse.receive(sample, 0);
+            reverse.work = split.work;
+            reverse.updateActivity(1);
+            auto phase = reverse.activityMotion.state(1.21);
+            reverse.work = {};
+            reverse.updateActivity(1.21);
+            expect(phase == reverse.activityMotion.state(1.21) && phase.second > 0 &&
+                       reverse.satellite(1.65).open == 0,
+                   "task reversal retains velocity and returns to one island");
+            reverse.reduced = true;
+            reverse.work = split.work;
+            reverse.updateActivity(2);
+            expect(reverse.satellite(2).open == 1 && !reverse.animated(2),
+                   "reduced motion skips neck and spring");
+            reverse.work = {};
+            reverse.updateActivity(2.1);
+            expect(!reverse.satellite(2.1).open, "reduced motion closes satellite immediately");
+        }
+        split.movePointer(badge, 1.5);
+        split.tick(1.75);
+        expect(!split.flow.to && split.satellite(1.75).half > 34 && split.hit(badge, 1.75) == Island::Badge,
+               "badge hover shows stable readout without opening player");
+        split.pointerDown(badge, 1.76);
+        split.tick(1.8);
         expect(!split.flow.to, "press holds satellite in place");
-        split.pointerUp(badge, 1.71);
+        split.pointerUp(badge, 1.81);
         expect(split.flow.to && split.insideIsland && split.satellite(2.2).open == 0,
                "satellite merges into footer");
         split.click(Island::Badge, 2.25);
@@ -372,6 +425,12 @@ static int verify(bool film) {
                 s.leave(at);
             if (i >= 330 && i <= 420)
                 progress(32 + 68 * (i - 330) / 90, at);
+            if (i == 371) {
+                P point{s.satellite(at).cx, 19};
+                s.movePointer(point, at);
+            }
+            if (i == 407)
+                s.leave(at);
             if (i == 436) {
                 s.work = {};
                 s.updateActivity(at);
@@ -403,6 +462,7 @@ static int verify(bool film) {
     s.expand(true, .1);
     frame(.8, L"island-empty.png");
     s.flow.set(0);
+    s.reveal.set(0);
     s.receive(sample, 1);
     frame(1.5, L"island-compact.png");
     s.movePointer({x, 1}, 2);
@@ -426,13 +486,22 @@ static int verify(bool film) {
     frame(5.2, L"island-no-art.png");
     s.leave(5.3);
     s.flow.set(0);
+    s.reveal.set(0);
     s.receive({}, 5.4);
     agendaDemo();
     s.expand(true, 6);
     frame(6.6, L"island-calendar.png");
     s.flow.set(0);
+    s.reveal.set(0);
     s.eventVolume(68, false, 6.7);
     frame(7.2, L"island-alert.png");
+    s.eventVolume(69, false, 7.24);
+    frame(7.318, L"island-digit.png");
+    expect(r.soft.texture && !r.soft.drawing, "only changing digits defocus");
+    s.eventVolume(100, false, 7.4);
+    frame(7.7, L"island-full-volume.png");
+    expect(!r.soft.texture && s.alert.value == L"100%", "three-digit reading settles and releases blur");
+    s.alertUntil = 8.8;
     s.tick(8.8);
     track.title = L"雾起时";
     track.playing = true;
@@ -441,7 +510,11 @@ static int verify(bool film) {
     track.seek = true;
     s.receive(sample, 9);
     progress(68, 9.2);
+    frame(9.45, L"island-bridge.png");
     frame(9.7, L"island-split.png");
+    s.movePointer({s.satellite(9.7).cx, 19}, 9.7);
+    frame(9.94, L"island-peek.png");
+    s.leave(9.95);
     s.expand(true, 10);
     frame(10.6, L"island-footer.png");
     track.title = L"下一站 · 天光";
@@ -519,6 +592,7 @@ static int verifyDesktop(bool software) {
     int failures = 0;
     auto inspect = [&](const char *name, float open, bool media) {
         island.flow.set(open);
+        island.reveal.set(open);
         island.track.available = media;
         island.media.set(float(media));
         island.updateRegion(1);
@@ -535,6 +609,11 @@ static int verifyDesktop(bool software) {
         }
         bool drawn = WindowFromPoint(center) == island.window && pixel(center) != background;
         auto badge = island.satellite(1);
+        if (badge.open == .6f) {
+            POINT bridge{x + LONG((Island::cx + Island::compactWidth / 2 + 3) * island.scale),
+                         LONG(19 * island.scale)};
+            drawn &= WindowFromPoint(bridge) == island.window && pixel(bridge) != background;
+        }
         if (badge.open > .95f) {
             POINT middle{x + LONG(badge.cx * island.scale), LONG(18 * island.scale)};
             POINT gap{x + LONG((Island::cx + Island::compactWidth / 2 + 5) * island.scale), middle.y};
@@ -556,6 +635,9 @@ static int verifyDesktop(bool software) {
     inspect("idle", 0, false);
     island.work = {0xe896, L"下载更新", L"68%", .68f};
     island.updateActivity(0);
+    island.activityMotion.set(.6f);
+    inspect("liquid neck", 0, true);
+    island.activityMotion.set(1);
     inspect("split", 0, true);
     inspect("footer", 1, true);
     inspect("activity", 0, false);
@@ -567,12 +649,65 @@ static int verifyDesktop(bool software) {
     DeleteObject(wc.hbrBackground);
     return failures ? 1 : 0;
 }
+// 200% 缩放下，实际执行着色、内容绘制并读回像素，计时不包含显示器等待。
+static int benchmarkSplit(bool cpu) {
+    Island s;
+    s.scale = 2;
+    s.createSurface(cpu);
+    auto &r = *s.renderer;
+    playing::Snapshot audio;
+    audio.track.available = audio.track.playing = true;
+    audio.track.revision = 1;
+    s.receive(audio, 0);
+    s.work = {0xe896, L"下载更新", L"68%", .68f};
+    s.updateActivity(1);
+    s.work = {};
+    auto props = BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, r.fmt());
+    Bitmap pixels;
+    check(r.dc->CreateBitmap(SizeU(r.width, r.height), nullptr, 0, &props, &pixels));
+    vector<double> times;
+    int bad = 0, seams = 0, gaps = 0;
+    for (int i = -20; i < 240; ++i) {
+        if (i == 120)
+            s.updateActivity(2);
+        double t = i < 0 ? .95 : i < 120 ? 1. + .45 * i / 119 : 2. + .39 * (i - 120) / 119;
+        auto b = s.shape(t), d = s.satellite(t);
+        auto start = chrono::steady_clock::now();
+        s.paint(t);
+        check(pixels->CopyFromBitmap(nullptr, r.screen.Get(), nullptr));
+        D2D1_MAPPED_RECT map;
+        check(pixels->Map(D2D1_MAP_OPTIONS_READ, &map));
+        double ms = chrono::duration<double, milli>(chrono::steady_clock::now() - start).count();
+        if (i >= 0)
+            times.push_back(ms);
+        auto alpha = [&](float x, float y) {
+            return map.bits[unsigned(y * 2) * map.pitch + unsigned(x * 2) * 4 + 3];
+        };
+        float space = d.cx - d.half - b.cx - b.half;
+        if (space >= 2 && space <= 5.75f) {
+            ++seams;
+            bad += alpha(b.cx + b.half + space / 2, 19) < 160;
+        }
+        if (space > 9) {
+            ++gaps;
+            bad += alpha(b.cx + b.half + 5, 19) != 0;
+        }
+        bad += alpha(b.cx, 3) < 160 || alpha(4, 3) != 0 || alpha(b.cx, 60) != 0;
+        check(pixels->Unmap());
+    }
+    sort(times.begin(), times.end());
+    cout << "Split & merge WARP=" << r.software << " frames=" << times.size() << " median_ms=" << times[119]
+         << " p95_ms=" << times[227] << " joins=" << seams << " gaps=" << gaps << " failed=" << bad << endl;
+    return bad || !seams || !gaps || (cpu && !r.software);
+}
 int main(int argc, char **argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     OleInitialize(nullptr);
     int result = 1;
     try {
-        if (argc > 1 && string(argv[1]) == "--desktop")
+        if (argc > 1 && string(argv[1]) == "--benchmark-split")
+            result = benchmarkSplit(argc > 2 && string(argv[2]) == "--cpu");
+        else if (argc > 1 && string(argv[1]) == "--desktop")
             result = verifyDesktop(argc > 2 && string(argv[2]) == "--cpu");
         else
             result = verify(argc > 1 && string(argv[1]) == "--film");

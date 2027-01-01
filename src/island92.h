@@ -8,6 +8,7 @@ namespace notch {
 struct Shape {
     float cx, half, height, radius, shoulder, open;
     float inset = 0; // A detached activity floats just below the bezel.
+    float neck = 0;  // 非零时允许副岛与主岛平滑融合。
     float span(float y) const {
         y -= inset;
         if (y < 0 || y >= height)
@@ -24,6 +25,67 @@ struct Shape {
         return half - radius + radius * powf(max(0.f, 1 - powf(d, 2.5f)), .4f);
     }
     bool contains(P p) const { return abs(p.x - cx) < span(p.y); }
+    // 与 island92.hlsl 共用正内负外的距离约定。只有两岛间的狭窄空隙需要求值。
+    float neckDepth(P p, const Shape &drop) const {
+        float x = p.x - cx, y = p.y, dy = p.y - drop.inset - drop.radius;
+        if (drop.radius <= 0 || abs(dy) >= drop.radius)
+            return -1;
+        float left;
+        if (y < shoulder)
+            left = min(hypotf(min(x - half - shoulder, 0.f), y - shoulder) - shoulder, half + shoulder - x);
+        else if (y <= height - radius)
+            left = half - x;
+        else {
+            float u = max(0.f, (x - half + radius) / radius), v = (y - height + radius) / radius;
+            left = radius * (1 - powf(powf(u, 2.5f) + powf(v, 2.5f), .4f));
+        }
+        float right = drop.radius - hypotf(max(0.f, abs(p.x - drop.cx) - drop.half + drop.radius), dy);
+        float k = drop.neck * (1 - dy * dy / (drop.radius * drop.radius));
+        float h = max(0.f, k - abs(left - right));
+        return max(left, right) + h * h * .25f / max(k, .0001f);
+    }
+    HRGN joinedRegion(float scale, const Shape &drop) const {
+        if (!drop.open || !drop.radius)
+            return region(scale);
+        // 直接合成有序、不重叠的扫描线。细颈断开后，窗口之间的透明空隙继续穿透。
+        int rows = int(ceilf(height * scale));
+        vector<DWORD> buffer((sizeof(RGNDATAHEADER) + 2 * sizeof(RECT) * rows + 3) / 4);
+        auto data = reinterpret_cast<RGNDATA *>(buffer.data());
+        auto &head = data->rdh;
+        head.dwSize = sizeof(head);
+        head.iType = RDH_RECTANGLES;
+        head.rcBound = {LONG(cx * scale), 0, LONG(cx * scale), rows};
+        auto rects = reinterpret_cast<RECT *>(data->Buffer);
+        auto push = [&](LONG l, LONG r, int y) {
+            if (l >= r)
+                return;
+            rects[head.nCount++] = {l, y, r, y + 1};
+            head.rcBound.left = min(head.rcBound.left, l);
+            head.rcBound.right = max(head.rcBound.right, r);
+        };
+        for (int row = 0; row < rows; ++row) {
+            float y = min(height - .01f, (row + .5f) / scale), width = span(y);
+            LONG l = lroundf((cx - width) * scale), r = lroundf((cx + width) * scale);
+            float w = drop.span(y);
+            if (w > 0) {
+                LONG a = lroundf((drop.cx - w) * scale), z = lroundf((drop.cx + w) * scale);
+                if (drop.neck > 0) {
+                    while (r < a && neckDepth({(r + .5f) / scale, y}, drop) >= 0)
+                        ++r;
+                    while (a > r && neckDepth({(a - .5f) / scale, y}, drop) >= 0)
+                        --a;
+                }
+                if (r < a) {
+                    push(l, r, row);
+                    l = a;
+                }
+                r = max(r, z);
+            }
+            push(l, r, row);
+        }
+        head.nRgnSize = head.nCount * sizeof(RECT);
+        return ExtCreateRegion(nullptr, sizeof(head) + head.nRgnSize, data);
+    }
     HRGN region(float scale) const {
         // Merge equal adjacent spans before creating one native input/blur region.
         int rows = int(ceilf((height + inset) * scale));
@@ -165,12 +227,13 @@ struct Island : enable_shared_from_this<Island> {
     RECT bounds{};
     Shape last{};
     unique_ptr<Renderer> renderer;
-    LensPass::Surface lens, badgeLens;
+    LensPass::Surface lens;
     Shape lastBadge{};
     unique_ptr<playing::Controller> source;
     playing::Track track, old;
     Cover cover, prior;
-    Motion flow, media, hover, transition, press, play, emphasis, seekLift, lyricsOpen, toast, lyricFade;
+    Motion flow, reveal, media, hover, transition, press, play, emphasis, seekLift, lyricsOpen, toast,
+        lyricFade;
     array<Motion, 6> levels;
     double enterAt = 0, leaveAt = 0, toastUntil = 0, seekUntil = 0, lastDraw = 0;
     double dragTime = 0, seekTime = 0;
@@ -222,9 +285,12 @@ struct Island : enable_shared_from_this<Island> {
                 go(agendaMotion, 0, at, .25f, 2);
             }
         }
-        flow.bounce = 1.015f;
-        flow.damping = .99f;
-        go(flow, float(on), at, on ? .408f : .318f, on ? 4 : 3);
+        // 顶缘固定，展开先宽后高；保留反向操作时的速度，末段只留一次可见回弹。
+        go(peek, 0, at, .18f, 1);
+        flow.bounce = .826f;
+        flow.damping = .85f;
+        go(flow, float(on), at, on ? .445f : .365f, on ? 4 : 3);
+        go(reveal, float(on), at, on ? .278f : .167f, 5);
         dirty = true;
     }
     Shape shape(double at) const {
@@ -317,10 +383,11 @@ struct Island : enable_shared_from_this<Island> {
     Hit hit(P p, double at) const {
         auto b = shape(at);
         auto badge = satellite(at);
-        if (badge.open > .32f && badge.contains(p))
+        if (badge.open > .68f && badge.contains(p) && !b.contains(p))
             return Badge;
         if (!b.contains(p))
-            return Outside;
+            return badge.contains(p) || (badge.neck > 0 && p.x > cx && b.neckDepth(p, badge) >= 0) ? Body
+                                                                                                   : Outside;
         if (b.open < .91f || !flow.to)
             return Body;
         if (footerOpacity(b, at) > .7f && p.y > b.height - 43)
@@ -369,10 +436,19 @@ struct Island : enable_shared_from_this<Island> {
             leaveAt = 0;
             if (!flow.to)
                 enterAt = at + .145;
-            go(hover, 1, at, .25f);
+            if (flow.to)
+                go(hover, 1, at, .25f);
         }
         if (hot != target) {
             hot = target;
+            // 副岛的悬停只展开读数，点击才合入播放器，避免看进度时整块面板弹出。
+            if (!flow.to && target == Badge)
+                enterAt = 0;
+            else if (!flow.to && target == Body && !enterAt)
+                enterAt = at + .145;
+            if (!flow.to && target != Outside)
+                go(hover, float(target != Badge), at, .25f);
+            go(peek, float(target == Badge && !flow.to), at, .222f, 1);
             go(seekLift, float(hot == Progress), at, .24f);
             emphasis.set(0);
             go(emphasis, 1, at, .19f);
@@ -385,6 +461,7 @@ struct Island : enable_shared_from_this<Island> {
         if (down != Outside || dialog)
             return;
         hot = Outside;
+        go(peek, 0, at, .195f, 1);
         go(hover, 0, at, .25f);
         go(lightX, cx, at, .28f, 1);
         go(lightY, 0, at, .28f, 1);
@@ -436,9 +513,10 @@ struct Island : enable_shared_from_this<Island> {
         return dirty || (flow.to && !calendar() && track.playing && at - lastDraw > .05);
     }
     bool interacting(double at) const {
-        for (auto m : {&flow, &media, &hover, &transition, &press, &play, &emphasis, &seekLift, &lyricsOpen,
-                       &toast, &lyricFade, &lightX, &lightY, &alertMotion, &activityMotion, &levelMotion,
-                       &agendaMotion, &dayMotion, &alertSize})
+        for (auto m : {&flow,      &reveal,    &media,       &hover,          &transition,  &press,
+                       &play,      &emphasis,  &seekLift,    &lyricsOpen,     &toast,       &lyricFade,
+                       &lightX,    &lightY,    &alertMotion, &activityMotion, &levelMotion, &agendaMotion,
+                       &dayMotion, &alertSize, &peek,        &taskFill,       &swapTask,    &counterFade})
             if (m->active(at))
                 return true;
         return false;

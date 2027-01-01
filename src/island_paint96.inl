@@ -2,7 +2,8 @@
 void compactInfo(Renderer &r, const Status &s, float alpha, float y, float span, bool meter, double at) {
     if (alpha < .002f || !s.icon)
         return;
-    float left = cx - span * .5f + 16, right = cx + span * .5f - 16;
+    float margin = meter ? 18.f : 16.f;
+    float left = cx - span * .5f + margin, right = cx + span * .5f - margin;
     r.symbol(s.icon, left + 9, y, meter ? 18 : 16, alpha, s.tint);
     if (meter) {
         float value = clamp1(levelMotion.value(at)), start = left + 30, end = right - 46;
@@ -14,7 +15,43 @@ void compactInfo(Renderer &r, const Status &s, float alpha, float y, float span,
         float reserved = s.value.empty() ? 0.f : 51.f;
         r.caption(s.title, left + 27, y, span - 62 - reserved, 14, alpha, 510, 0xffffff, -1);
     }
-    r.caption(s.value, right, y, 51, 13, alpha, 560, s.tint, 1);
+    if (!meter || !s.value.ends_with(L"%")) {
+        r.caption(s.value, right, y, 51, 13, alpha, 560, s.tint, 1);
+        return;
+    }
+    // 只滚动发生变化的位数，连续按音量键时保留清晰的单位和未变化的数字。
+    r.caption(L"%", right, y, 21, 13, alpha, 560, s.tint, 1);
+    float q = clamp1(counterFade.value(at));
+    bool rolling = !reduced && q < 1 && priorValue.ends_with(L"%") && !r.soft.drawing;
+    auto digit = [](const wstring &value, size_t i) -> wchar_t {
+        return i + 1 < value.size() ? value[value.size() - 2 - i] : 0;
+    };
+    auto paintDigit = [&](wchar_t c, float x, float shift, float opacity) {
+        if (c)
+            r.caption(wstring(1, c), x, y + shift, 16, 13, opacity * alpha, 560, s.tint);
+    };
+    bool changed = false;
+    for (size_t i = 0; i < 3; ++i) {
+        auto c = digit(s.value, i);
+        if (rolling && digit(priorValue, i) != c)
+            changed = true;
+        else
+            paintDigit(c, right - 15.5f - i * 7.85f, 0, 1);
+    }
+    if (changed) {
+        auto area = RectF(right - 43, y - 15, right - 9, y + 15);
+        float distance = _wtoi(priorValue.c_str()) > _wtoi(s.value.c_str()) ? -5.f : 5.f;
+        r.soften(1.2f * 4 * q * (1 - q), area, {right - 24, y}, 1);
+        for (size_t i = 0; i < 3; ++i) {
+            auto before = digit(priorValue, i), after = digit(s.value, i);
+            if (before == after)
+                continue;
+            float x = right - 15.5f - i * 7.85f;
+            paintDigit(before, x, -distance * q, 1 - q);
+            paintDigit(after, x, distance * (1 - q), q);
+        }
+        r.resolveSoft(area);
+    }
 }
 void paintAgenda(Renderer &r, float a, double at) {
     if (a < .002f)
@@ -91,22 +128,53 @@ void paintAgenda(Renderer &r, float a, double at) {
             centered(cx + 171, 115 + agenda.scroll * 91.f / count + 136.5f / count, 2.6f, 273.f / count),
             1.3f, 0xffffff, fade * .48f);
 }
+// 环的中心与图形的视觉中心一致。进度用短圆弧表达，悬停后才让出文字位置。
+void activityRing(Renderer &r, float x, float y, float radius, float progress, float alpha, UINT tint) {
+    r.circle(x, y, radius, .21f * alpha, 1.55f, tint);
+    if (progress < .002f)
+        return;
+    if (progress >= .997f) {
+        r.circle(x, y, radius, alpha, 1.55f, tint);
+        return;
+    }
+    ComPtr<ID2D1Factory> factory;
+    r.dc->GetFactory(&factory);
+    ComPtr<ID2D1PathGeometry> arc;
+    check(factory->CreatePathGeometry(&arc));
+    ComPtr<ID2D1GeometrySink> sink;
+    check(arc->Open(&sink));
+    float angle = progress * 6.2831853f;
+    P end{x + sinf(angle) * radius, y - cosf(angle) * radius};
+    sink->BeginFigure({x, y - radius}, D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc(ArcSegment(end, SizeF(radius, radius), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                            progress > .5f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    check(sink->Close());
+    r.dc->DrawGeometry(arc.Get(), r.color(tint, alpha), 1.55f);
+    r.circle(end.x, end.y, .775f, alpha, 0, tint);
+    r.circle(x, y - radius, .775f, alpha, 0, tint);
+}
 void paintActivity(Renderer &r, const Shape &b, const Shape &second, double at) {
     float u = b.open, m = clamp1(media.value(at)), notice = shapedAlert(at);
     float a = live(at), bar = banner(at);
-    if (second.open > .76f && active.icon) {
-        float show = smooth((second.open - .76f) / .24f);
-        float x = second.cx, y = second.inset + second.height * .5f;
-        // The detached value focuses separately. No blur on the playing track.
+    if (second.open > .47f && active.icon) {
+        float show = smooth((second.open - .47f) / .42f);
+        float x = second.cx, y = second.inset + second.radius;
+        float open = clamp1((second.half - 18.25f) / 18.f);
+        float iconX = x - open * 17.f;
+        float push = pressed == Badge ? clamp1(press.value(at)) : 0;
+        float zoom = (.8f + .20f * show) * (1 - .05f * push);
         if (!reduced)
-            r.soften(2.3f * (1 - show), RectF(x - 43, 0, x + 43, 43), {x, y}, .91f + .09f * show);
-        // Keep the value legible when the secondary island is completely detached.
+            r.soften(2.1f * (1 - show), RectF(x - 44, 0, x + 44, 44), {iconX, y}, zoom);
         if (hot == Badge)
-            r.roundBox(centered(x, y, 63 * second.open, 26 * second.open), 13, 0xffffff, .09f * show);
-        r.symbol(active.icon, x - 19, y, 13, show, active.tint);
-        r.caption(active.value, x + 9, y, 41, 12, show, 570, active.tint);
-        r.resolveSoft(RectF(x - second.half + 2, second.inset + 4, x + second.half - 2,
-                            second.inset + second.height - 4));
+            r.roundBox(centered(x, y, 2 * second.half - 7, 26), 13, 0xffffff, (.06f + push * .08f) * show);
+        float labelFade = smooth((open - .68f) / .32f);
+        if (active.level >= 0)
+            activityRing(r, iconX, y, 11.65f * zoom, clamp1(taskFill.value(at)), show, active.tint);
+        r.symbol(active.icon, iconX, y, lroundf((active.level >= 0 ? 13 : 16) * zoom), show, active.tint);
+        r.caption(active.value, x + 12, y + (1 - labelFade) * 3, 41, 12, show * labelFade, 570, active.tint);
+        r.resolveSoft(RectF(x - second.half + 2, second.inset + 1, x + second.half - 2,
+                            second.inset + second.height - 1));
     }
     float noticeFade = smooth((notice - .66f) / .34f);
     if (!reduced && noticeFade > .002f)
@@ -119,13 +187,17 @@ void paintActivity(Renderer &r, const Shape &b, const Shape &second, double at) 
                 b.height * .5f, min(202.f, b.half * 2), false, at);
     float ft = footerOpacity(b, at);
     if (ft > .001f) {
-        float y = b.height - 28;
+        float y = b.height - 31;
         auto band = centered(cx, y, 342, 32);
         r.roundBox(band, 16, 0xffffff, (hot == Badge ? .134f : .066f) * ft);
         r.roundBox(band, 16, 0xffffff, .072f * ft, .7f);
+        float switchT = clamp1(swapTask.value(at));
+        float defocus = max(2.6f * (1 - ft), 2.15f * 4 * switchT * (1 - switchT));
         if (!reduced)
-            r.soften(2.6f * (1 - ft), RectF(cx - 173, y - 19, cx + 173, y + 19), {cx, y}, .96f + .04f * ft);
-        compactInfo(r, active, ft * (1 - bar), y, 342, false, at);
+            r.soften(defocus, RectF(cx - 173, y - 19, cx + 173, y + 19), {cx, y}, .96f + .04f * ft);
+        if (switchT < 1)
+            compactInfo(r, lastTask, ft * (1 - bar) * (1 - switchT), y - 6 * switchT, 342, false, at);
+        compactInfo(r, active, ft * (1 - bar) * switchT, y + 6 * (1 - switchT), 342, false, at);
         compactInfo(r, alert, ft * bar, y, 342, false, at);
         r.resolveSoft(band);
     }
