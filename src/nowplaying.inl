@@ -8,6 +8,7 @@ using Playback = GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 using namespace std::chrono_literals;
 
 struct Mailbox {
+    std::atomic<bool> notificationsMuted{false};
     std::mutex lock;
     std::condition_variable ready;
     HWND sink = nullptr;
@@ -88,16 +89,20 @@ struct Output {
         try {
             using namespace winrt::Windows::UI::Notifications;
             auto api = ToastNotificationManager::GetDefault();
-            if (api)
+            if (api) {
+                mail->notificationsMuted = api.NotificationMode() != ToastNotificationMode::Unrestricted;
                 quiet = api.NotificationModeChanged(
                     winrt::auto_revoke, [weak = events->inbox](auto const &sender, auto const &) noexcept {
                         try {
-                            if (auto b = weak.lock())
-                                b->alert(Quiet,
-                                         sender.NotificationMode() != ToastNotificationMode::Unrestricted);
+                            if (auto b = weak.lock()) {
+                                bool muted = sender.NotificationMode() != ToastNotificationMode::Unrestricted;
+                                b->notificationsMuted = muted;
+                                b->alert(Quiet, muted);
+                            }
                         } catch (...) {
                         }
                     });
+            }
         } catch (...) {
         }
     }
@@ -325,9 +330,10 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
                     auto controls = play.Controls();
                     if (!controls)
                         throw E_PENDING;
-                    track.playing = play.PlaybackStatus() == Playback::Playing;
-                    track.available =
-                        play.PlaybackStatus() != Playback::Closed && (!track.title.empty() || track.playing);
+                    auto status = play.PlaybackStatus();
+                    track.playing = status == Playback::Playing;
+                    track.available = status != Playback::Closed && status != Playback::Stopped &&
+                                      (!track.title.empty() || track.playing);
                     track.toggle = controls.IsPlayPauseToggleEnabled() ||
                                    (track.playing ? controls.IsPauseEnabled() : controls.IsPlayEnabled());
                     track.previous = controls.IsPreviousEnabled();
@@ -417,6 +423,7 @@ struct SystemController final : Controller {
         box->ready.notify_one();
         worker.join();
     }
+    bool notificationsMuted() const override { return box->notificationsMuted.load(); }
     Snapshot read() override {
         std::lock_guard guard(box->lock);
         box->pending = false;

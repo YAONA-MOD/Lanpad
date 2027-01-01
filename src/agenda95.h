@@ -3,6 +3,25 @@
 #include <ctime>
 namespace notch {
 constexpr UINT SearchRequest = WM_APP + 196;
+constexpr UINT TaskRequest = WM_APP + 197;
+enum class Task { None, Download, Files, Focus, Meeting };
+// The original desktop-island switch stays in center.tsv. These options
+// control only what can surface on the island, never the underlying work.
+struct Options {
+    enum Kind { Media, FileJobs, Focus, Meetings, Levels, System, ShowTitle, WeChat, Count };
+    array<bool, Count> on{true, true, true, true, true, true, false, false};
+    bool operator[](Kind kind) const { return on[kind]; }
+    void load(const wstring &value) {
+        // Older preferences have no messaging opt-in. Append new flags only.
+        constexpr size_t legacyCount = 7;
+        static_assert(WeChat == legacyCount);
+        if ((value.size() != Count && value.size() != legacyCount) || value.find_first_not_of(L"01") != value.npos)
+            return;
+        *this = {};
+        for (size_t i = 0; i < value.size(); ++i)
+            on[i] = value[i] == L'1';
+    }
+};
 // Calendar days use civil dates. Local time is only applied when scheduling a reminder.
 using Date = std::chrono::sys_days;
 inline Date localDay(time_t stamp = time(nullptr)) {
@@ -113,18 +132,25 @@ struct Agenda {
         scroll = min(scroll, max(0, countDay() - 3));
         return true;
     }
-    int countDay() const {
-        return int(count_if(items.begin(), items.end(), [&](auto &i) { return i.day == selected; }));
+    // order() keeps days contiguous. The renderer and hit tests can look
+    // up a day without scanning the entire calendar on every frame.
+    int first(Date day) const {
+        return int(lower_bound(items.begin(), items.end(), day,
+                               [](const Item &i, Date d) { return i.day < d; }) - items.begin());
+    }
+    int countDay() const { return first(selected + chrono::days(1)) - first(selected); }
+    bool hasOpenItem(Date day) const {
+        for (int j = first(day); j < int(items.size()) && items[j].day == day; ++j)
+            if (!items[j].done)
+                return true;
+        return false;
     }
     int at(int row) const {
-        int n = scroll + row;
-        for (int j = 0; j < int(items.size()); ++j)
-            if (items[j].day == selected && n-- == 0)
-                return j;
-        return -1;
+        int n = first(selected) + scroll + row;
+        return n >= 0 && n < int(items.size()) && items[n].day == selected ? n : -1;
     }
     int next(time_t stamp) const {
-        for (int j = 0; j < int(items.size()); ++j) {
+        for (int j = first(today); j < int(items.size()); ++j) {
             auto &i = items[j];
             if (i.day < today || i.done || i.minute < 0)
                 continue;
@@ -249,6 +275,7 @@ struct Status {
     wstring title, value;
     float level = -1;
     UINT tint = 0x8fd5ff;
+    wstring detail;
     bool operator==(const Status &) const = default;
 };
 } // namespace notch

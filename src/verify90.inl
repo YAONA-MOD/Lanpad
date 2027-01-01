@@ -10,8 +10,20 @@
         expect(u.hub == panelId - 770, "open center subpage");
         u.t += .6;
         u.draw();
-        if (panelId == 803)
+        if (panelId == 803) {
             shot(L"island-settings.png");
+            u.hubAction(807);
+            u.t += .6;
+            u.draw();
+            shot(L"island-options.png");
+            expect(u.hub == 37 && !u.islandOptions[notch::Options::ShowTitle], "island privacy default");
+            auto prefs = u.islandOptions.on;
+            u.hubAction(870 + notch::Options::Levels);
+            expect(!u.islandOptions[notch::Options::Levels] && !u.islandOn90, "filter without enabling island");
+            u.hubAction(870 + notch::Options::Levels);
+            u.chromeKey(VK_ESCAPE);
+            expect(u.islandOptions.on == prefs && u.hub == 33, "return from island options");
+        }
         if (panelId == 802)
             shot(L"shelf90.png");
         u.hubAction(226);

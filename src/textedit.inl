@@ -109,8 +109,8 @@ void pickCaret(P pt, bool extend) {
         positionText(0);
         return;
     }
-    auto b = quick ? spotBox() : searchBox();
-    auto line = searchLine(b.left + (quick ? 77 : 46), b.right - (quick ? 140 : 46), quick ? 24 : 17);
+    auto b = quick ? quickInput() : searchBox();
+    auto line = searchLine(b.left + (quick ? 0 : 46), b.right - (quick ? 0 : 46), quick ? 24 : 17);
     DWRITE_HIT_TEST_METRICS hit{};
     BOOL trail = FALSE, within = FALSE;
     if (SUCCEEDED(line.layout->HitTestPoint(pt.x - line.origin, quick ? 24.f : 17.f, &trail, &within, &hit)))

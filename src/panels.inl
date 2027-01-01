@@ -125,7 +125,7 @@ void paintList(bool sub) {
             r.icon(cat.apps.at(ui.key), 34, 34, 35, a);
         r.caption(title, 63, 25, width - 82, 16, a, 600, 0xffffff, -1);
         wstring note = group            ? to_wstring(folderView.at(ui.key).size()) + L" 个应用"
-                       : ui.key.empty() ? L"版本 9.7.0"
+                       : ui.key.empty() ? L"版本 9.8.0"
 
                        : cat.apps.at(ui.key).packaged ? L"打包应用"
                                                       : library::category(title);
@@ -811,7 +811,7 @@ void chromeKey(UINT vk) {
         return;
     }
     if (ui.settings() && hub >= 10 && vk == VK_ESCAPE) {
-        setHub(hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub==25 ? 21 : section(hub));
+        hubAction(226);
         return;
     }
     if (ui.settings() && ui.keyFocus >= 400 && ui.keyFocus < 400 + OptionCount &&

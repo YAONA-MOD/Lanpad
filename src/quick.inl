@@ -45,22 +45,47 @@ bool resizeAtRest = false;
 static constexpr float quickCanvas = 1184.f;
 bool attached96 = false;
 Motion searchFocus96;
-float startWidth96 = 100, startHeight96 = 12;
+notch::Shape startShape96{0, 50, 12, 7.68f, 4.32f, 0};
+static constexpr float quickTop = 58;
+Box attachedField() const {
+    auto box = spotBox();
+    box.top = quickTop;
+    return notch::Layout::search(box);
+}
+Box quickInput() const {
+    auto b = spotBox();
+    if (!attached96)
+        return RectF(b.left + 77, 78, b.right - 140, 122);
+    auto field = attachedField();
+    return RectF(field.left + 48, field.top, field.right - 114, field.bottom);
+}
+Box escapeKey() const {
+    auto field = attachedField();
+    return centered(field.right - 33, notch::Layout::rowY(field), 46, 24);
+}
+Box resizeGrip(Box b) const {
+    float offset = attached96 ? notch::Layout::gripMid : 15;
+    float side = attached96 ? 28.f : 30.f;
+    return centered(b.right - offset, b.bottom - offset, side, side);
+}
+bool quickFeedback() const { return quick && noticeEnd > t && !quickHeight.active(t); }
+Box quickNotice(Box b) const {
+    if (!attached96)
+        return centered(cx(), b.bottom - 22, 700, 36);
+    constexpr float inset = notch::Layout::inset;
+    return notch::Layout::bottomBand(b.left + inset, b.right - inset, b.bottom);
+}
 notch::Shape searchShape96(Box box, float v) const {
     float u = clamp1(v);
     float scale = max(.01f, r.unit * searchScale);
     float factor = island ? island->scale / scale : 1.f;
-    float width = startWidth96, height = startHeight96;
-    if (!opening.to && island) {
-        auto target = island->shape(playing::clock());
-        width = target.half * 2;
-        height = target.height;
-    }
-    float half = min(568.f, lerp(width * factor * .5f, (box.right - box.left) * .5f, u + .36f * u * (1 - u)) +
+    auto start = !opening.to && island ? island->shape(playing::clock()) : startShape96;
+    float half = min(568.f, lerp(start.half * factor, (box.right - box.left) * .5f, u + .25f * u * (1 - u)) +
                                 max(0.f, v - 1) * 85);
-    float h = lerp(height * factor, box.bottom - 58, u - .30f * u * (1 - u)) + max(0.f, v - 1) * 94;
-    float shoulder = min(h * .36f, lerp(6.f, 21.f, u));
-    return {quickCanvas * .5f, half, h, min(h - shoulder, lerp(9.f, 32.f, u)), shoulder, u};
+    float h = lerp(start.height * factor, box.bottom - quickTop, u - .26f * u * (1 - u)) + max(0.f, v - 1) * 94;
+    float shoulder = min(h * .36f, lerp(start.shoulder * factor, notch::Layout::shoulder, u));
+    auto radius = min(h - shoulder, lerp(start.radius * factor, notch::Layout::corner, u));
+    return {quickCanvas * .5f, half, h, radius, shoulder, u};
 }
 void attachedLens96(const notch::Shape &b) {
     auto &lens = r.liquid;
@@ -80,7 +105,7 @@ void attachedLens96(const notch::Shape &b) {
                                b.open,
                                .84f,
                                pointed.x - r.W / 2 + quickCanvas / 2,
-                               pointed.y - 58,
+                               pointed.y - quickTop,
                                .38f,
                                .085f,
                                0,
@@ -123,7 +148,7 @@ void fitQuick(bool finalSize = false) {
                 (quickHeight.active(t) ? abs(quickHeight.from - quickHeight.to) * .1f : 0) + 6) * scale + .5f);
     int y = attached96 ? b.top : b.top + int((r.H - 910) * r.unit * .43f);
     int x = b.left + (b.right - b.left - w) / 2;
-    quickOffset = {(r.W - quickCanvas) * .5f, attached96 ? 58.f : 32.f};
+    quickOffset = {(r.W - quickCanvas) * .5f, attached96 ? quickTop : 32.f};
     RECT current{};
     if (GetWindowRect(win, &current) && current.left == x && current.top == y &&
         current.right - x == w) {
@@ -223,7 +248,7 @@ void drawQuick() {
         fitQuick(true);
     }
     b.bottom = max(324.f, quickHeight.value(t));
-    b.top = 58;
+    b.top = quickTop;
     auto glass60 = b;
     glass60.right = outerSpot().right;
     float v = reduced ? 1 : opening.value(t);
@@ -250,7 +275,8 @@ void drawQuick() {
     Box focusBounds{};
     if (attached96) {
         float lensLeft = r.W * .5f - quickCanvas * .5f;
-        dc->DrawBitmap(lens.attached.art.Get(), RectF(lensLeft, 58, lensLeft + quickCanvas, 922));
+        auto bounds96 = RectF(lensLeft, quickTop, lensLeft + quickCanvas, quickTop + 864);
+        dc->DrawBitmap(lens.attached.art.Get(), bounds96);
         if (v < .38f) {
             r.end(1);
             return;
@@ -260,9 +286,9 @@ void drawQuick() {
             amount = min(amount, clamp1(searchFocus96.value(t)));
         if (amount < .999f) {
             focusBounds =
-                RectF(r.W * .5f - cap.half + 12, 58, r.W * .5f + cap.half - 12, 58 + cap.height - 12);
+                RectF(r.W * .5f - cap.half + 12, quickTop, r.W * .5f + cap.half - 12, quickTop + cap.height - 12);
             if (!reduced && amount > .015f) {
-                r.soften(5.2f * (1 - amount), RectF(lensLeft, 58, lensLeft + quickCanvas, 922),
+                r.soften(5.2f * (1 - amount), bounds96,
                          {r.W * .5f, 99}, .974f + .026f * amount);
                 dc->GetTransform(&base);
             }
@@ -277,32 +303,47 @@ void drawQuick() {
                          Mat::Translation(0, 12 * (1 - v)) * base);
         panelSurface(glass60, 31, 1, lens.spot.art);
     }
-    r.symbol(0xe721, b.left + 43, 101, 26, .91f);
-    float left = b.left + 77;
+    auto input = quickInput();
+    auto field = attachedField();
+    if (attached96)
+        r.roundBox(field, notch::Layout::bandRadius, 0xffffff, .085f);
+    r.symbol(0xe721, attached96 ? field.left + 22 : b.left + 43, attached96 ? 100 : 101,
+             attached96 ? 21 : 26, .91f);
+    float left = input.left;
     if (query.empty() && composition.empty()) {
         r.caption(L"搜索应用、文件或系统设置", left + 5, 100, 548, 24, .65f, 420, 0xffffff, -1);
         paintCaret(left, 100.5f, 26);
     } else
-        paintSearch(left, b.right - 140, 100, 24);
+        paintSearch(left, input.right, 100, 24);
     if (!query.empty())
         r.symbol(find(savedFilters.begin(), savedFilters.end(), query) == savedFilters.end() ? 0xe718
                                                                                              : 0xe840,
-                 b.right - 111, 101, 18, .88f);
-    keyCap(L"Esc", b.right - 48, 101, 45, .87f);
-    r.line(b.left + 23, 143, b.right - 23, 143, 1, .17f);
+                 b.right - 111, attached96 ? 100 : 101, 18, .88f);
+    if (attached96) {
+        auto esc = escapeKey();
+        keyCap(L"Esc", notch::Layout::midX(esc), notch::Layout::rowY(esc), esc.right - esc.left, .87f);
+        r.line(field.left, 142, field.right, 142, 1, .15f);
+    } else {
+        keyCap(L"Esc", b.right - 48, 101, 45, .87f);
+        r.line(b.left + 23, 143, b.right - 23, 143, 1, .17f);
+    }
     dc->PushAxisAlignedClip(RectF(b.left, b.top, glass60.right, b.bottom - 8), D2D1_ANTIALIAS_MODE_ALIASED);
     drawSpot();
     dc->PopAxisAlignedClip();
+    if (quickFeedback()) {
+        auto toast = quickNotice(b);
+        if (attached96 && photoPath.empty())
+            r.roundBox(toast, notch::Layout::bandRadius, 0xffffff, .085f);
+        else
+            r.roundBox(toast, attached96 ? notch::Layout::bandRadius : 14, 0x0f203a, .98f);
+        r.caption(tip, notch::Layout::midX(toast), notch::Layout::rowY(toast), 440, 15, 1);
+    }
     if (photoPath.empty())
         for (int i = 0; i < 3; i++) {
-            float q = 12 + 5 * i;
-            r.line(glass60.right - q - 3, b.bottom - 13, glass60.right - 13, b.bottom - q - 3, 1.35f, .44f);
+            float offset = attached96 ? notch::Layout::gripMid - 3.5f : 13;
+            float q = offset + 2 + 5 * i;
+            r.line(glass60.right - q, b.bottom - offset, glass60.right - offset, b.bottom - q, 1.35f, .44f);
         }
-    if (noticeEnd > t && !quickHeight.active(t)) {
-        auto toast = centered(cx(), b.bottom - 22, 700, 36);
-        r.roundBox(toast, 14, 0x0f203a, .98f);
-        r.caption(tip, cx(), b.bottom - 22, 440, 15, 1);
-    }
     if (layer96) {
         dc->PopLayer();
         r.resolveSoft(focusBounds);
@@ -352,7 +393,8 @@ void quickAction(UINT vk, int n) {
 bool searchButton(P p) {
     if (!searching() || inFolder())
         return false;
-    if (quick && !query.empty() && abs(p.y - 101) < 21 && abs(p.x - spotBox().right + 111) < 21) {
+    if (quick && !query.empty() && abs(p.y - (attached96 ? 100 : 101)) < 21 &&
+        abs(p.x - spotBox().right + 111) < 21) {
         pinQuery();
         return true;
     }
@@ -365,7 +407,7 @@ bool searchButton(P p) {
             fitQuick();
             return true;
         }
-        int tab = int(floor((p.x - spotBox().left - 16) / 64));
+        int tab = int(floor((p.x - spotBox().left - (quick && attached96 ? 18 : 16)) / 64));
         if (tab >= 0 && tab < 8) {
             changeGroup(tab);
             return true;

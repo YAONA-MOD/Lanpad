@@ -77,7 +77,7 @@ bool prepareGrip() {
     return gripReady;
 }
 bool resting(double at) const {
-    return !activityMotion.to && !alertMotion.to && !track.available && !insideIsland && !flow.to &&
+    return !activityMotion.to && !alertMotion.to && !media.to && !insideIsland && !flow.to &&
            !dragging() && !animated(at);
 }
 void revealPlayer(double at) {

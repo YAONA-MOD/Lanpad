@@ -31,6 +31,7 @@ void save90() {
 }
 void init90() {
     readDesks90();
+    loadIslandOptions();
     auto v = lines(dataDir / L"center.tsv");
     if (v.empty())
         return;
@@ -91,8 +92,11 @@ void add90(Keys &keys) {
         {810, L"保存工作区"}, {811, L"恢复工作区"},   {860, L"左半屏"},         {861, L"右半屏"},
         {862, L"窗口居中"},   {863, L"移动到下一屏"}, {864, L"关闭所有浏览器"}, {865, L"电脑还有多少空间"},
         {802, L"图片转WebP"}, {802, L"批量重命名"},   {802, L"压缩为ZIP"},      {803, L"专注计时"},
-        {866, L"颜色选择器"}, {867, L"截图"},         {868, L"计算器"}};
+        {866, L"颜色选择器"}, {867, L"截图"},         {868, L"计算器"}, {807, L"上岛内容"},
+        {807, L"微信消息提醒"}};
     for (auto &[id, title] : actions) {
+        if (id == 807 && q == L"微信")
+            continue;
         if (id == 867 && query.front() == L'>')
             continue;
         auto text = lookup::compact(title);
@@ -107,13 +111,17 @@ void add90(Keys &keys) {
     }
 }
 void action90(int id) {
-    if (id >= 800 && id <= 806) {
+    if (id >= 800 && id <= 807) {
         if (!ui.settings()) {
             if (quick && !test)
                 show();
             openSettings();
         }
         setHub(id - 770);
+        return;
+    }
+    if (id >= 870 && id < 870 + notch::Options::Count) {
+        switchIslandOption(id - 870);
         return;
     }
     if (id >= 1000) {
@@ -189,6 +197,7 @@ void action90(int id) {
         break;
     case 834:
         timer90 = timer90 ? 0 : now() + 1500;
+        nextStatus96 = 0;
         if (!test) {
             if (timer90) SetTimer(win,104,25*60*1000,nullptr);
             else KillTimer(win,104);

@@ -1,6 +1,8 @@
 Keys shelf90, clips90, plugins90;
 shared_ptr<atomic<int>> shelfPercent96;
 int shelfKind96 = 0;
+size_t shelfFileCount = 0;
+double shelfStarted = 0;
 future<wstring> task90;
 bool listening90 = false, predict90 = false;
 map<pair<wstring, wstring>, unsigned> links90;
@@ -108,17 +110,23 @@ void finishShelf90() {
     if (!task90.valid() || task90.wait_for(chrono::seconds(0)) != future_status::ready)
         return;
     KillTimer(win, 102);
+    nextStatus96 = 0;
     try {
         auto result = task90.get();
-        if (island && island->visible) {
-            if (shelfPercent96 && shelfPercent96->load() == 100)
-                island->flash({0xe73e, shelfKind96 == 824 ? L"压缩完成" : L"转换完成", L"100%", 1, 0x74ebb4},
-                              playing::clock());
-            else
-                island->flash({0xe7ba, result, L"", -1, 0xffcb74}, playing::clock());
+        if (island && island->visible && islandOptions[notch::Options::FileJobs]) {
+            if (shelfPercent96 && shelfPercent96->load() == 100) {
+                if (island->fileWork.icon)
+                    island->flash({0xe73e, shelfKind96 == 824 ? L"压缩完成" : L"转换完成", L"100%", 1, 0x74ebb4},
+                                  playing::clock());
+            } else
+                island->flash({0xe7ba, result, L"", -1, 0xffcb74}, playing::clock(),
+                              notch::Island::Feedback::Error);
         }
         notice(result);
     } catch (...) {
+        if (island && island->visible && islandOptions[notch::Options::FileJobs])
+            island->flash({0xe7ba, L"文件处理失败", L"", -1, 0xffcb74}, playing::clock(),
+                          notch::Island::Feedback::Error);
         notice(L"处理失败，请检查文件权限");
     }
 }
@@ -209,7 +217,9 @@ void shelfAction90(int id) {
         encoder = v.front();
     }
     shelfPercent96 = make_shared<atomic<int>>(0);
+    shelfStarted = playing::clock();
     shelfKind96 = id;
+    shelfFileCount = paths.size();
     task90 = async(launch::async, [paths, id, encoder, progress = shelfPercent96]() -> wstring {
         if (id == 824) {
             auto dest = (fs::path(paths.front()).parent_path() / L"Lanpad.zip").wstring();

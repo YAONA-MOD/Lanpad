@@ -121,7 +121,8 @@ Box spotBox() const {
     if (!photoPath.empty())
         return RectF(cx() - 368, 151, cx() + 368, 749);
     int n = min(8, max(1, int(results.size()) - currentSpot() * 8));
-    float bottom = galleryOn() ? (solo60() ? 800.f : 638.f) : max(250 + 74.f * n, sidePanel() ? 650.f : 0.f);
+    float bottom = galleryOn() ? (solo60() ? 800.f : quick && attached96 ? 644.f : 638.f) :
+                   max((quick && attached96 ? 260 : 250) + 74.f * n, sidePanel() ? 650.f : 0.f);
     return RectF(cx() - 368, 151, cx() + 368, max(bottom, actionOpen.to && !quick ? 388.f : 0.f));
 }
 int currentSpot() const { return int(page.to + .5f); }
@@ -129,6 +130,9 @@ void drawSpot() {
     float a = filter.value(t);
     auto box = spotBox();
     float x = box.left, y = box.top;
+    bool attached = quick && attached96;
+    float inset = attached ? notch::Layout::inset : 25;
+    float rowWidth = attached ? box.right - box.left - inset * 2 : 708.f;
     float slide = reduced ? 0 : (1 - a) * 12;
     auto dc = r.dc.Get();
     Mat original;
@@ -145,15 +149,16 @@ void drawSpot() {
     }
     int base = currentSpot() * 8;
     int n = min(8, int(results.size()) - base);
-    if (!query.empty() || !(quick && noticeEnd > t)) {
+    if (attached || !query.empty() || !(quick && noticeEnd > t)) {
         if (query.empty())
-            r.caption(L"建议与最近打开", x + 29, y + 29, 280, 15, .8f, 550, 0xffffff, -1);
+            r.caption(L"建议与最近打开", x + (attached ? inset : 29), y + 29, 280, 15, .8f, 550, 0xffffff, -1);
         else {
             const wchar_t *labels[] = {L"全部", L"应用", L"文件", L"文件夹",
                                        L"设置", L"图片", L"视频", L"音频"};
-            glassTab66(x, y, 1);
+            float tabOrigin = x + (attached ? 2.f : 0.f);
+            glassTab66(tabOrigin, y, 1);
             for (int j = 0; j < 8; j++) {
-                float mid = x + 48 + j * 64.f;
+                float mid = tabOrigin + 48 + j * 64.f;
                 if (j != resultGroup && abs(mouse.x - mid) < 31 && abs(mouse.y - y - 28) < 17)
                     r.roundBox(centered(mid, y + 28, 62, 31), 15, 0xffffff, j == resultGroup ? .19f : .08f);
                 r.caption(labels[j], mid, y + 28, 61, 15, j == resultGroup ? 1 : .75f, 520);
@@ -167,7 +172,7 @@ void drawSpot() {
         count60 = L"搜索中…";
     else if (!pickedFiles66.empty())
         count60 = L"已选 " + to_wstring(pickedFiles66.size());
-    r.caption(count60, box.right - 25, y + 29, 135, 14, .72f, 450, 0xffffff, 1);
+    r.caption(count60, box.right - inset, y + 29, 135, 14, .72f, 450, 0xffffff, 1);
     if (n < 1)
         r.caption(filePending                    ? L"正在搜索本机文件…"
                   : files60 && files60->building ? L"索引建立中，稍后会自动补充结果"
@@ -194,7 +199,7 @@ void drawSpot() {
                 animate(cursorY, local, .19f, 1);
         }
         if (n > 0) {
-            auto bar = centered(cx(), y + 88 + 74 * clamp(cursorY.value(t), 0.f, float(n - 1)), 708, 70);
+            auto bar = centered(cx(), y + 88 + 74 * clamp(cursorY.value(t), 0.f, float(n - 1)), rowWidth, 70);
             r.gradient(bar, 17, accent(), accentDark(), .55f, .68f, true);
             r.gradient(bar, 17, 0xffffff, 0x87caff, .16f, .035f);
             r.roundBox(bar, 17, 0xffffff, .27f, 1);
@@ -213,7 +218,7 @@ void drawSpot() {
             } else
                 yy += 9 * (1 - entry);
             if (index.extra.contains(key) && pickedFiles66.contains(index.extra.at(key).path))
-                r.roundBox(centered(cx(), yy, 708, 70), 17, 0x78c9ff, .23f);
+                r.roundBox(centered(cx(), yy, rowWidth, 70), 17, 0x78c9ff, .23f);
             if (index.extra.contains(key)) {
                 auto &e = index.extra.at(key);
                 title = e.title;
@@ -273,19 +278,23 @@ void drawSpot() {
     }
     if (sidePanel())
         paintPhoto(mediaBox());
-    r.line(x + 25, box.bottom - 41, box.right - 25, box.bottom - 41, .7f, .16f);
-    r.caption(quick && query.empty()
-                  ? L"# 分类       @ 文件       > 系统设置       输入算式可计算"
-                  : L"F3  预览    Ctrl 多选    右键操作    Ctrl + Enter 定位" +
-                        (fileMillis >= 0
-                             ? wstring(externalHits ? L"     含 Everything  ·  " : L"     本地  ·  ") +
-                                   (fileMillis < 1 ? wstring(L"<1") : to_wstring(int(fileMillis + .5))) +
-                                   L" ms"
-                             : L""),
-              x + 30, box.bottom - 21, 583, 13, .72f, 450, 0xffffff, -1);
-    if (pages(false) > 1 && !(quick && noticeEnd > t))
-        r.caption(to_wstring(currentSpot() + 1) + L" / " + to_wstring(pages(false)), box.right - 29,
-                  box.bottom - 21, 90, 13, .8f, 450, 0xffffff, 1);
+    if (!attached || !quickFeedback()) {
+        float footY = box.bottom - (attached ? inset + 9 : 21);
+        float ruleY = attached ? quickNotice(box).top : box.bottom - 41;
+        r.line(x + inset, ruleY, box.right - inset, ruleY, .7f, .16f);
+        r.caption(quick && query.empty()
+                      ? L"# 分类       @ 文件       > 系统设置       输入算式可计算"
+                      : L"F3  预览    Ctrl 多选    右键操作    Ctrl + Enter 定位" +
+                            (fileMillis >= 0
+                                 ? wstring(externalHits ? L"     含 Everything  ·  " : L"     本地  ·  ") +
+                                       (fileMillis < 1 ? wstring(L"<1") : to_wstring(int(fileMillis + .5))) +
+                                       L" ms"
+                                 : L""),
+                  x + (attached ? inset : 30), footY, 583, 13, .72f, 450, 0xffffff, -1);
+        if (pages(false) > 1 && !(quick && noticeEnd > t))
+            r.caption(to_wstring(currentSpot() + 1) + L" / " + to_wstring(pages(false)),
+                      box.right - (attached ? 42 : 29), footY, 90, 13, .8f, 450, 0xffffff, 1);
+    }
     paintFlight66();
     paintFileMenu();
     dc->SetTransform(original);

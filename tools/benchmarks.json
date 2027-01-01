@@ -328,5 +328,63 @@
         "failed": 0
       }
     ]
+  },
+  "9.8.0": {
+    "split_gpu": [
+      {
+        "frames": 240,
+        "median_ms": 0.2961,
+        "p95_ms": 0.8915,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 0.2916,
+        "p95_ms": 0.8163,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 0.2942,
+        "p95_ms": 0.7325,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      }
+    ],
+    "split_cpu": [
+      {
+        "frames": 240,
+        "median_ms": 4.2281,
+        "p95_ms": 4.6999,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 4.2685,
+        "p95_ms": 4.6768,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      },
+      {
+        "frames": 240,
+        "median_ms": 4.0498,
+        "p95_ms": 4.541,
+        "joins": 18,
+        "gaps": 72,
+        "failed": 0
+      }
+    ],
+    "desktop_checks": 24,
+    "island_checks": 140,
+    "ui_checks": 31,
+    "launcher_checks": 414
   }
 }

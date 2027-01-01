@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cwchar>
 #include "agenda95.h"
+#include "island_layout.h"
+#include "island_wechat.h"
 namespace notch {
 
 struct Shape {
@@ -214,6 +216,9 @@ struct Cover {
 struct Island : enable_shared_from_this<Island> {
     static constexpr int canvasW = 494, canvasH = 270;
     static constexpr float cx = canvasW / 2.f, compactWidth = 116.f;
+    static constexpr Layout layout{cx};
+    static_assert(Layout::playerHeight + Layout::lyricExtra + Layout::extra < canvasH);
+    static_assert(Layout::agendaHeight(3) + Layout::extra < canvasH && Layout::taskHeight(4) < canvasH);
     HWND window = nullptr;
     bool reduced = false, insideIsland = false, visible = false, dirty = false, dialog = false;
     bool unavailable = false, forceCPU = false;
@@ -223,6 +228,9 @@ struct Island : enable_shared_from_this<Island> {
         lightX.set(cx);
         dayMotion.set(1);
         transition.set(1);
+        agendaExtent.set(Layout::agendaHeight(0));
+        taskExtent.set(Layout::taskHeight(1));
+        taskRowSize.set(Layout::tallTask);
     }
     RECT bounds{};
     Shape last{};
@@ -258,7 +266,12 @@ struct Island : enable_shared_from_this<Island> {
         Day6 = Day0 + 6,
         Row0,
         Row5 = Row0 + 5,
-        Badge
+        Badge,
+        Task0,
+        Task3 = Task0 + 3,
+        Music,
+        Notice,
+        OpenWeChat
     };
     Hit down = Outside, hot = Outside, pressed = Outside;
     wstring tip;
@@ -280,10 +293,14 @@ struct Island : enable_shared_from_this<Island> {
         enterAt = leaveAt = 0;
         if (!on) {
             hot = Outside;
+            taskTab = false;
+            go(taskView, 0, at, .26f, 2);
             if (calendarTab) {
                 calendarTab = false;
                 go(agendaMotion, 0, at, .25f, 2);
             }
+        } else if (!flow.to && calendar()) {
+            refreshAgendaHeight(at);
         }
         // 顶缘固定，展开先宽后高；保留反向操作时的速度，末段只留一次可见回弹。
         go(peek, 0, at, .18f, 1);
@@ -295,20 +312,24 @@ struct Island : enable_shared_from_this<Island> {
     }
     Shape shape(double at) const {
         float t = clamp(flow.value(at), -.024f, 1.075f), a = clamp1(media.value(at));
-        float m = smooth(a), look = clamp1(hover.value(at));
+        float m = smooth(a);
         float x = t + .25f * t * (1 - t), y = t - .26f * t * (1 - t);
-        float w = lerp(100.f, compactWidth, m), h = lerp(12.f, 38.f, m);
-        float stretch = look * (1 - clamp1(t));
+        float w = lerp(100.f, compactWidth, m), h = lerp(12.f, Layout::compactHeight, m);
         float task = live(at) * (1 - m), alerted = banner(at);
-        w = lerp(lerp(w, 202.f, task), alertWidth(at), alerted);
-        h = lerp(lerp(h, 42.f, task), 46.f, alerted);
+        w = lerp(w, Layout::activityWidth, task);
+        h = lerp(h, Layout::activityHeight, task);
+        // A volume/brightness change fits inside the existing compact activity.
+        // Keep both islands still while a key is held down.
+        float resize = alerted * (levelOnly() ? (1 - m) * (1 - task) : 1);
+        w = lerp(w, alertWidth(at), resize);
+        h = lerp(h, Layout::alertHeight, resize);
         float body = contentHeight(at);
-        w = lerp(w, 382.f, x) + stretch * 10;
-        h = lerp(h, body + 33 * footer(at), y) + stretch * 3;
+        w = lerp(w, Layout::width, x);
+        h = lerp(h, body + Layout::extra * footer(at), y);
         h = min(h, canvasH - 1.f);
         float weight = max({m, task, alerted});
-        float shoulder = min(h * .36f, lerp(lerp(5.f, 11.f, weight), 22.f, clamp1(t)));
-        float radius = min(h - shoulder, lerp(lerp(9.f, 20.f, weight), 35.f, clamp1(t)));
+        float shoulder = min(h * .36f, lerp(lerp(5.f, 11.f, weight), Layout::shoulder, clamp1(t)));
+        float radius = min(h - shoulder, lerp(lerp(9.f, 20.f, weight), Layout::corner, clamp1(t)));
         return {cx, w * .5f, h, radius, shoulder, clamp1(t)};
     }
     void message(wstring text, double at) {
@@ -317,12 +338,40 @@ struct Island : enable_shared_from_this<Island> {
         go(toast, 1, at, .22f);
     }
     void receive(const playing::Snapshot &s, double at) {
-        auto &next = s.track;
+        // A grace period belongs to this track only. Windows may switch
+        // directly from a player that closed to a browser paused hours ago.
+        bool resume = media.to && track.available && track.revision == s.track.revision &&
+                      track.source == s.track.source;
+        playing::Track inactive;
+        bool keep = s.track.available && (s.track.playing || resume);
+        if (!keep)
+            inactive.device = s.track.device;
+        auto &next = keep ? s.track : inactive;
         if (visible && !track.device.empty() && !next.device.empty() && next.device != track.device)
-            flash({0xe7f6, next.device, L"已切换"}, at);
-        if (!next.available) {
-            calendarTab = false;
-            go(agendaMotion, 0, at, .25f, 2);
+            flash({0xe7f6, next.device, L"已切换"}, at, Feedback::Device);
+        if (!options[Options::Media] || !next.available) {
+            if (media.to && flow.to && !taskTab && !calendarTab)
+                expand(false, at);
+            pauseUntil = 0;
+            go(media, 0, at, .34f, 2);
+        } else if (next.playing) {
+            if (!media.to && flow.to && calendar()) {
+                calendarTab = true;
+                agendaMotion.set(1);
+            }
+            pauseUntil = 0;
+            go(media, 1, at, .39f, 2);
+        } else if (track.playing && media.to)
+            pauseUntil = at + 30.;
+        if (!options[Options::Media]) {
+            track = {};
+            track.device = next.device;
+            old = {};
+            cover = prior = {};
+            lyrics.clear();
+            lyricsOpen.set(0);
+            media.set(0);
+            return;
         }
         if (dragging() && !next.seek) {
             cancel(at);
@@ -330,7 +379,7 @@ struct Island : enable_shared_from_this<Island> {
                 leave(at);
         }
         if (next.revision != track.revision || next.available != track.available) {
-            if (down != Outside) {
+            if (down >= Previous && down <= CoverArt) {
                 cancel(at);
                 if (!insideIsland)
                     leave(at);
@@ -349,7 +398,6 @@ struct Island : enable_shared_from_this<Island> {
             } else
                 transition.set(1);
             nextDirection = 1;
-            go(media, next.available ? 1.f : 0.f, at, .39f, 2);
             toastUntil = 0;
             toast.set(0);
             dirty = true;
@@ -378,8 +426,11 @@ struct Island : enable_shared_from_this<Island> {
                          track.duration);
         return track.elapsed(at);
     }
-    float controlY() const { return 163; }
-    static constexpr float lineY = 103, halfBar = 165;
+    float controlY() const { return Layout::transportY; }
+    static constexpr float lineY = Layout::progressY, halfBar = Layout::half;
+    bool displayingMeter(double at) const {
+        return levelOnly() && media.value(at) > .90f;
+    }
     Hit hit(P p, double at) const {
         auto b = shape(at);
         auto badge = satellite(at);
@@ -388,33 +439,36 @@ struct Island : enable_shared_from_this<Island> {
         if (!b.contains(p))
             return badge.contains(p) || (badge.neck > 0 && p.x > cx && b.neckDepth(p, badge) >= 0) ? Body
                                                                                                    : Outside;
-        if (b.open < .91f || !flow.to)
+        if (b.open < .91f || !flow.to) {
+            if (!flow.to && banner(at) > .2f && !displayingMeter(at))
+                return noticeHit(at);
             return Body;
-        if (footerOpacity(b, at) > .7f && p.y > b.height - 43)
+        }
+        if (footerOpacity(b, at) > .7f &&
+            Layout::contains(layout.footer(b.height), p, Layout::bandRadius)) {
+            if (!taskCount || footerTask(at) < .8f || (footerNotice(at) > .15f && p.x >= cx))
+                return noticeHit(at);
             return Badge;
-        if (calendar())
-            return calendarHit(p);
+        }
+        if ((taskTab ? taskView.value(at) < .92f : taskView.value(at) > .08f) ||
+            (!taskTab && (calendar() ? calendarAmount(at) < .92f : calendarAmount(at) > .08f)))
+            return Body;
+        if (calendar() || taskTab)
+            return panelHit(p, at);
         if (media.value(at) < .92f)
             return Body;
-        if (p.x > cx + 124 && p.y < 84)
+        if (Layout::contains(layout.nav(0), p, Layout::bandRadius))
+            return Search;
+        if (Layout::contains(layout.nav(1), p, Layout::bandRadius))
             return Calendar;
-        float x = p.x - cx;
-        if (abs(p.y - lineY) <= 13 && abs(x) <= halfBar + 6 && track.seek)
+        if (Layout::contains(layout.progress(), p) && track.seek)
             return Progress;
-        if (p.y >= 14 && p.y < 86 && x >= -169 && x <= -99)
+        if (Layout::contains(layout.cover(), p, 13))
             return CoverArt;
-        if (abs(p.y - controlY()) <= 23) {
-            if (abs(x) <= 24 && track.toggle)
-                return Toggle;
-            if (abs(x + 65) < 23 && track.previous)
-                return Previous;
-            if (abs(x - 65) < 23 && track.next)
-                return Next;
-            if (abs(x + 150) < 21)
-                return Words;
-            if (abs(x - 150) < 21)
-                return Output;
-        }
+        for (int i = -2; i <= 2; ++i)
+            if (Layout::contains(layout.control(i), p))
+                return array{Words, track.previous ? Previous : Body, track.toggle ? Toggle : Body,
+                             track.next ? Next : Body, Output}[i + 2];
         return Body;
     }
     double seekAt(float x) const {
@@ -434,18 +488,18 @@ struct Island : enable_shared_from_this<Island> {
         if (!insideIsland && target != Outside) {
             insideIsland = true;
             leaveAt = 0;
-            if (!flow.to)
-                enterAt = at + .145;
+            if (!flow.to && target == Body)
+                enterAt = at + dwell();
             if (flow.to)
                 go(hover, 1, at, .25f);
         }
         if (hot != target) {
             hot = target;
-            // 副岛的悬停只展开读数，点击才合入播放器，避免看进度时整块面板弹出。
-            if (!flow.to && target == Badge)
+            // A glance at the detached reading must never open the player.
+            if (!flow.to && target != Body)
                 enterAt = 0;
             else if (!flow.to && target == Body && !enterAt)
-                enterAt = at + .145;
+                enterAt = at + dwell();
             if (!flow.to && target != Outside)
                 go(hover, float(target != Badge), at, .25f);
             go(peek, float(target == Badge && !flow.to), at, .222f, 1);
@@ -454,6 +508,13 @@ struct Island : enable_shared_from_this<Island> {
             go(emphasis, 1, at, .19f);
         }
         dirty = true;
+    }
+    double dwell() const { return media.to || taskCount ? .22 : .145; }
+    void openPrimary(double at) {
+        if (taskCount && !media.to)
+            showTasks(at);
+        else
+            expand(true, at);
     }
     void leave(double at) {
         insideIsland = false;
@@ -478,13 +539,20 @@ struct Island : enable_shared_from_this<Island> {
         dirty = true;
     }
     bool tick(double at) {
-        if (enterAt && at >= enterAt && insideIsland && down == Outside)
-            expand(true, at);
+        if (pauseUntil && at >= pauseUntil && !insideIsland && down == Outside && !dialog &&
+            !flow.to && !flow.active(at)) {
+            pauseUntil = 0;
+            go(media, 0, at, .34f, 2);
+        }
+        if (enterAt && at >= enterAt && insideIsland && down == Outside) {
+            enterAt = 0;
+            if (hot == Body && (banner(at) <= .2f || displayingMeter(at)))
+                openPrimary(at);
+        }
         if (leaveAt && at >= leaveAt && !insideIsland && down == Outside && !dialog)
             expand(false, at);
         if (alertUntil && at >= alertUntil) {
-            alertUntil = 0;
-            go(alertMotion, 0, at, .285f, 3);
+            retireAlert(at);
         }
         if (toastUntil && at >= toastUntil) {
             toastUntil = 0;
@@ -494,7 +562,7 @@ struct Island : enable_shared_from_this<Island> {
             seekUntil = 0;
             dirty = true;
         }
-        if (flow.to && !lyrics.empty()) {
+        if (flow.to && !taskTab && !calendar() && !lyrics.empty()) {
             auto pos = elapsed(at);
             auto i = int(upper_bound(lyrics.begin(), lyrics.end(), pos,
                                      [](double t, auto &line) { return t < line.first; }) -
@@ -510,13 +578,28 @@ struct Island : enable_shared_from_this<Island> {
             old = {};
             prior = {};
         }
-        return dirty || (flow.to && !calendar() && track.playing && at - lastDraw > .05);
+        if (!media.to && !media.active(at) && !track.playing && track.available) {
+            auto device = move(track.device);
+            track = {};
+            track.device = move(device);
+            cover = {};
+            lyrics.clear();
+            lyricIndex = -1;
+            lyricsOpen.set(0);
+        }
+        return dirty || (flow.to && !calendar() && !taskTab && track.playing && at - lastDraw > .05);
+    }
+    static auto motions(auto &self) {
+        return array{&self.flow,      &self.reveal,      &self.media,        &self.hover,      &self.transition,
+                     &self.press,     &self.play,        &self.emphasis,     &self.seekLift,   &self.lyricsOpen,
+                     &self.toast,     &self.lyricFade,   &self.lightX,       &self.lightY,     &self.alertMotion,
+                     &self.activityMotion, &self.levelMotion, &self.agendaMotion, &self.dayMotion, &self.alertSize,
+                     &self.peek,      &self.taskFill,    &self.swapTask,     &self.counterFade,
+                     &self.taskView,  &self.taskExtent,  &self.taskRowSize, &self.agendaExtent,
+                     &self.visibleMeeting};
     }
     bool interacting(double at) const {
-        for (auto m : {&flow,      &reveal,    &media,       &hover,          &transition,  &press,
-                       &play,      &emphasis,  &seekLift,    &lyricsOpen,     &toast,       &lyricFade,
-                       &lightX,    &lightY,    &alertMotion, &activityMotion, &levelMotion, &agendaMotion,
-                       &dayMotion, &alertSize, &peek,        &taskFill,       &swapTask,    &counterFade})
+        for (auto m : motions(*this))
             if (m->active(at))
                 return true;
         return false;

@@ -242,7 +242,8 @@ Box tileBox(int i) const {
             h = split;
     } else if (i >= 4)
         top += 192;
-    return centered(cx() - 261 + 174 * (i % 4), top + h / 2, 162, h);
+    float width = quick && attached96 ? (736 - 2 * notch::Layout::inset - 3 * 12) / 4 : 162.f;
+    return centered(cx() + (width + 12) * (i % 4 - 1.5f), top + h / 2, width, h);
 }
 int previewIndex() const {
     int base = currentSpot() * 8;
@@ -468,12 +469,45 @@ Box mediaBox() const {
     auto b = spotBox();
     if (!photoPath.empty())
         return b;
+    if (solo60() && quick && attached96)
+        return RectF(b.left + notch::Layout::inset, b.top + 53, b.right - notch::Layout::inset, b.bottom - 60);
     if (solo60())
         return RectF(b.left + 5, b.top + 49, b.right - 5, b.bottom - 43);
-    return RectF(b.right, b.top - (quick ? 93.f : 0.f), b.right + 384, b.bottom);
+    return RectF(b.right, quick ? quickTop : b.top, b.right + 384, b.bottom);
+}
+bool attachedPreview() const {
+    return quick && attached96 && photoPath.empty();
+}
+Box previewSurface(Box b) const {
+    if (!attachedPreview())
+        return RectF(b.left + 9, b.top + 10, b.right - 10, b.bottom - 10);
+    if (solo60())
+        return b;
+    constexpr float in = notch::Layout::inset;
+    return RectF(b.left + in, b.top + in, b.right - in, b.bottom - in);
+}
+Box previewButton(Box b, int j) const {
+    if (!attachedPreview())
+        return centered(Chrome::midX(b) + (j - 1) * 110, b.bottom - 46, 102, 38);
+    auto panel = previewSurface(b);
+    constexpr float margin = 14, gap = notch::Layout::gap;
+    float width = (Chrome::w(panel) - 2 * margin - 2 * gap) / 3;
+    return centered(Chrome::midX(panel) + (j - 1) * (width + gap), panel.bottom - margin - 19, width, 38);
+}
+int previewButtonHit(Box b, P p) const {
+    if (!attachedPreview())
+        return p.x < Chrome::midX(b) - 55 ? 0 : p.x < Chrome::midX(b) + 55 ? 1 : 2;
+    for (int j = 0; j < 3; ++j)
+        if (notch::Layout::contains(previewButton(b, j), p, 14))
+            return j;
+    return -1;
 }
 Box canvas60() const {
     auto b = mediaBox();
+    if (attachedPreview()) {
+        auto panel = previewSurface(b);
+        return RectF(panel.left + 14, panel.top + 74, panel.right - 14, panel.bottom - 136);
+    }
     bool big = !photoPath.empty();
     return RectF(b.left + 23, b.top + (big ? 71 : 94), b.right - 23, b.bottom - (big ? 85 : 156));
 }
@@ -506,6 +540,8 @@ void drawMediaImage(const Bitmap &img, Box frame, float radius, float opacity, b
 }
 void paintPhoto(Box b) {
     bool big = !photoPath.empty();
+    bool attached = attachedPreview();
+    auto panel = previewSurface(b);
     float phase = big ? photoShow.value(t) : solo60() ? filter.value(t) : sideOpen.value(t);
     float a = clamp1(phase), x = (b.left + b.right) / 2, y = b.top, w = b.right - b.left;
     if (a < .02f)
@@ -518,16 +554,18 @@ void paintPhoto(Box b) {
                        save);
     if (!big) {
         if (!solo60())
-            r.line(b.left, y + 21, b.left, b.bottom - 21, 1, .14f * a);
-        r.roundBox(RectF(b.left + 9, y + 10, b.right - 10, b.bottom - 10), 23, 0xffffff, .043f * a);
+            r.line(b.left, attached ? panel.top : y + 21, b.left, attached ? panel.bottom : b.bottom - 21,
+                   1, .14f * a);
+        r.roundBox(panel, attached ? notch::Layout::bandRadius : 23, 0xffffff, .043f * a);
     }
     auto &content = mediaData.content;
     float change = clamp1(ambientFade.value(t));
     if (photoArt && !big) {
-        auto glowBox = RectF(b.left + 5, b.top + 5, b.right - 5, b.bottom - 5);
+        auto glowBox = attached ? panel : RectF(b.left + 5, b.top + 5, b.right - 5, b.bottom - 5);
         glow66(glowBox, previousTint, .39f * (1 - change) * a);
         glow66(glowBox, ambientColor, .39f * change * a);
-        r.gradient(RectF(b.left + 12, b.top + 12, b.right - 12, b.bottom - 12), 21, ambientColor, 0x062446,
+        auto tintBox = attached ? panel : RectF(b.left + 12, b.top + 12, b.right - 12, b.bottom - 12);
+        r.gradient(tintBox, attached ? notch::Layout::bandRadius : 21, ambientColor, 0x062446,
                    .085f * change * a, .028f * a, true);
     }
     auto player = mediaData.player;
@@ -548,6 +586,11 @@ void paintPhoto(Box b) {
     if (big) {
         r.caption(name, x, y + 35, w - 165, 18, a, 590);
         r.symbol(0xe72b, b.left + 38, y + 35, 19, a);
+    } else if (attached) {
+        r.symbol(0xe740, panel.right - 23, panel.top + 24, 18, .8f * a);
+        r.caption(name, panel.left + 14, panel.top + 23, Chrome::w(panel) - 60, 18, a, 590, 0xffffff, -1);
+        r.caption(file.parent_path().wstring(), panel.left + 14, panel.top + 50,
+                  Chrome::w(panel) - 28, 13, .65f * a, 430, 0xffffff, -1);
     } else {
         r.symbol(0xe740, b.right - 39, y + 44, 18, .8f * a);
         r.caption(name, b.left + 27, y + 39, w - 88, 18, a, 590, 0xffffff, -1);
@@ -683,7 +726,7 @@ void paintPhoto(Box b) {
     }
     if (!big) {
         for (int j = 0; j < 3; j++) {
-            auto button = centered(x + (j - 1) * 110, b.bottom - 46, 102, 38);
+            auto button = previewButton(b, j);
             r.roundBox(button, 14, j == 2 ? accent() : 0xffffff,
                        a * (j == 2                  ? .88f
                             : inside(button, mouse) ? .23f
@@ -692,7 +735,7 @@ void paintPhoto(Box b) {
             r.caption(j == 0   ? L"复制路径"
                       : j == 1 ? L"定位"
                                : L"打开",
-                      x + (j - 1) * 110, b.bottom - 46, 98, 15, a, 530);
+                      Chrome::midX(button), Chrome::midY(button), 98, 15, a, 530);
         }
     } else if (!player)
         r.caption(L"←  →  切换文件      ·      Esc 返回      ·      回车打开", x, b.bottom - 21, 580, 13,
@@ -722,6 +765,8 @@ bool mediaClick(P p) {
     if (previewPath.empty() || ui.active() || !inside(mediaBox(), p))
         return false;
     auto b = mediaBox(), c = canvas60();
+    if (attachedPreview() && !notch::Layout::contains(previewSurface(b), p, notch::Layout::bandRadius))
+        return true;
     auto player = mediaData.player;
     float x = (b.left + b.right) / 2;
     if (abs(p.y - c.bottom - 32) < 23) {
@@ -741,11 +786,14 @@ bool mediaClick(P p) {
         mediaDrag = true;
         if (win)
             SetCapture(win);
-    } else if (photoPath.empty() && abs(p.y - b.bottom + 46) < 23) {
+    } else if (photoPath.empty() && abs(p.y - Chrome::midY(previewButton(b, 1))) < 23) {
         auto i = previewIndex();
-        if (p.x < x - 55)
+        int col = previewButtonHit(b, p);
+        if (col < 0)
+            return true;
+        if (col == 0)
             quickAction('C', i);
-        else if (p.x < x + 55)
+        else if (col == 1)
             quickAction(VK_RETURN, i);
         else
             activate(i);
@@ -802,8 +850,9 @@ void paintTiles(int base, int n, int active, float a) {
         r.gradient(RectF(b.left, b.bottom - 70, b.right, b.bottom), 16, 0x07111f, 0x020813, 0, .83f * fade);
         r.roundBox(b, 16, 0xffffff, (on ? .93f : .18f) * fade, on ? 1.7f : .9f);
         if (on) {
-            auto ring = RectF(b.left - 3, b.top - 3, b.right + 3, b.bottom + 3);
-            r.roundBox(ring, 19, 0x9addff, .82f * fade, 1.45f);
+            float offset = quick && attached96 ? -.75f : 3.f;
+            auto ring = RectF(b.left - offset, b.top - offset, b.right + offset, b.bottom + offset);
+            r.roundBox(ring, 16 + offset, 0x9addff, .82f * fade, 1.45f);
         }
         if (pickedFiles66.contains(e->path)) {
             r.roundBox(b, 16, accent(), .31f);

@@ -36,9 +36,17 @@
 
 在对应版本源码目录编译后，运行 `scripts\test-finder.ps1 -Count 5000000` 和 `Lanpad\Lanpad.exe --profile-gpu`。查询为 `PhotoArchive123`、`xnhb`、`新年`、`@视频`、`notfound`、`ext:jpg size:>600KB`。GPU 报告保存在 `checks/profile.txt`。绘制包含 Present 等待。横线表示该版没有对应的测试项目。
 
-9.7.0 灵动岛单独测试。运行 `build.cmd --verify-island` 后，执行 `build\test92.exe --benchmark-split` 和 `build\test92.exe --benchmark-split --cpu`。每轮预热 20 帧，分裂与融合各测 120 帧，画布为 988 × 540，包含像素读回。此项与上表的整窗绘制口径不同。
+9.7.0 和 9.8.0 的灵动岛单独测试。运行 `build.cmd --verify-island` 后，执行 `build\test92.exe --benchmark-split` 和 `build\test92.exe --benchmark-split --cpu`。每轮预热 20 帧，分裂与融合各测 120 帧，画布为 988 × 540，包含像素读回。此项与上表的整窗绘制口径不同。
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
+
+## [9.8.0 · 灵动岛 · 微信提醒与多任务](https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.8.0)
+
+2027-01-02 · Windows x64 · 3.83 MiB
+
+可分别选择上岛内容。开启微信提醒后，微信请求任务栏闪动时只显示「微信有新消息」，点击回到微信。此功能默认关闭，不读取聊天内容。下载、文件处理、专注和会议可以同时查看。统一播放器、周历和顶部搜索的四边留白，减少无关的暂停媒体和重复提醒。
+
+**实测** 200% 缩放下，每轮绘制 240 帧分裂与融合动画，三轮取中位数。GPU 帧耗时 P95 为 0.82 ms，CPU 软件渲染为 4.68 ms。测试包含离屏绘制和像素读回，不含屏幕刷新等待。另通过 24 项桌面合成、点击穿透和任务栏信号检查。
 
 ## [9.7.0 · 灵动岛 · 液态分岛与融合](https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.7.0)
 

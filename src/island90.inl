@@ -1,8 +1,43 @@
 // Keep the opt-in key from v9.0. The music surface owns its entire lifetime.
 bool islandOn90 = false;
+notch::Options islandOptions;
+array<Motion, notch::Options::Count> islandSwitch;
+void loadIslandOptions() {
+    auto v = lines(dataDir / L"island.tsv");
+    if (!v.empty())
+        islandOptions.load(v.front());
+}
 double timer90 = 0;
 shared_ptr<notch::Island> island;
 double nextStatus96 = 0;
+void switchIslandOption(int slot) {
+    auto next = islandOptions;
+    next.on[slot] = !next.on[slot];
+    wstring value;
+    for (bool enabled : next.on)
+        value += enabled ? L'1' : L'0';
+    if (!test && !atomicWrite(dataDir / L"island.tsv", value + L"\n")) {
+        notice(L"未能保存灵动岛设置");
+        return;
+    }
+    islandOptions = next;
+    animate(islandSwitch[slot], float(next.on[slot]), .28f, 4);
+    if (island) {
+        auto at = playing::clock();
+        island->options = next;
+        if (slot == notch::Options::WeChat) {
+            island->configureSignals(at);
+            if (next[notch::Options::WeChat] && !island->wechat.sink)
+                notice(L"Windows 暂时无法接收微信任务栏提醒");
+        }
+        if (slot == notch::Options::Media && island->source) {
+            island->checkVisibility = true;
+            island->receive(island->source->read(), at);
+        }
+        island->calendarTick(time(nullptr), at);
+        nextStatus96 = 0;
+    }
+}
 void islandWork96() {
     if (!island)
         return;
@@ -10,23 +45,31 @@ void islandWork96() {
     if (at < nextStatus96)
         return;
     nextStatus96 = at + .124;
-    notch::Status work, focusTask;
-    if (timer90 > 0) {
+    notch::Status work, fileWork, focusTask;
+    if (islandOptions[notch::Options::Focus] && timer90 > now()) {
         double seconds = ceil(max(0., timer90 - now()));
         focusTask = {0xe916, L"专注计时", notch::timestamp(seconds), clamp1(float(seconds / 1500.)),
                      0xaadcff};
     }
-    if (downloading && offered.size && !download.cancel) {
-        float value = clamp1(float(download.received.load()) / offered.size);
+    if (islandOptions[notch::Options::FileJobs] && downloading && offered.size && !download.cancel) {
+        auto received = download.received.load();
+        float value = clamp1(float(received) / offered.size);
         work = {0xe896, L"下载更新", to_wstring(int(value * 100)) + L"%", value};
-    } else if (task90.valid() && shelfPercent96) {
-        int n = clamp(shelfPercent96->load(), 0, 100);
-        work = {wchar_t(shelfKind96 == 824 ? 0xe7b8 : 0xeb9f), shelfKind96 == 824 ? L"压缩文件" : L"转换图片",
-                to_wstring(n) + L"%", n * .01f, 0x81e2cb};
+        work.detail = finder::bytes(received) + L" / " + finder::bytes(offered.size);
     }
-    if (work != island->work || focusTask != island->focusTime) {
+    if (islandOptions[notch::Options::FileJobs] && task90.valid() && shelfPercent96 &&
+        at - shelfStarted >= .6) {
+        int n = clamp(shelfPercent96->load(), 0, 100);
+        fileWork = {wchar_t(shelfKind96 == 824 ? 0xe7b8 : 0xeb9f), shelfKind96 == 824 ? L"压缩文件" : L"转换图片",
+                    to_wstring(n) + L"%", n * .01f, 0x81e2cb};
+        fileWork.detail = to_wstring(shelfFileCount) + L" 项 · " +
+                          (shelfKind96 == 824 ? L"ZIP" : shelfKind96 == 825 ? L"PNG" : L"WebP");
+    }
+    if (work != island->work || fileWork != island->fileWork || focusTask != island->focusTime) {
         island->work = move(work);
+        island->fileWork = move(fileWork);
         island->focusTime = move(focusTask);
+        island->dirty = true;
         island->updateActivity(at);
     }
 }
@@ -39,6 +82,8 @@ void syncIsland90() {
     }
     if (!island) {
         island = make_shared<notch::Island>();
+        island->options = islandOptions;
+        nextStatus96 = 0;
         if (!island->create()) {
             island.reset();
             islandOn90 = false;

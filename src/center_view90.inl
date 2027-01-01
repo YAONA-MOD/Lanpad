@@ -58,19 +58,47 @@ if (hub == 30) {
     choices(825, -1, 583, {L"转 PNG", L"转 WebP", L"批量重命名"});
     caption(task90.valid() ? L"后台处理中…" : L"转换输出到原目录，跳过同名文件。WebP 需自选 FFmpeg。", 633);
 } else if (hub == 33) {
-    group(105, 62);
-    row(830, 136, L"灵动岛 · 音乐与日程", islandOn90 ? L"开启" : L"关闭");
-    caption(L"移到主屏顶部查看日程，点击小条搜索。全屏时自动隐藏。", 192);
-    caption(L"播放时点波形切换日历。支持系统提醒和本地 LRC 歌词。", 220);
-    group(246, 112);
-    row(831, 276, L"记录最近 20 条纯文本", listening90 ? L"开启" : L"关闭");
-    row(832, 326, L"清除临时剪贴板记录", to_wstring(clips90.size()) + L" 条");
-    caption(L"搜索「剪贴板」查看，回车重新复制。关闭开关或退出时清除。", 385);
+    group(105, 112);
+    row(830, 136, L"桌面灵动岛", islandOn90 ? L"开启" : L"关闭");
+    row(807, 186, L"上岛内容", L"活动、提醒与隐私");
+    caption(L"点击顶边小条搜索，悬停看周历。点击正在进行的活动查看详情。", 239);
+    group(264, 112);
+    row(831, 295, L"记录最近 20 条纯文本", listening90 ? L"开启" : L"关闭");
+    row(832, 345, L"清除临时剪贴板记录", to_wstring(clips90.size()) + L" 条");
+    caption(L"搜索「剪贴板」查看，回车重新复制。关闭开关或退出时清除。", 396);
     group(418, 112);
     row(834, 448, L"专注 25 分钟", timer90 ? L"停止" : L"开始");
     row(833, 498, L"根据本次使用顺序建议下一应用",
         predict90 ? (historyOn ? L"开启" : L"需开启搜索记录") : L"关闭");
     choices(866, -1, 588, {L"颜色选择器", L"截图", L"计算器"});
+} else if (hub == 37) {
+    caption(islandOn90 ? L"只控制顶部显示。关闭某项会隐藏它，后台任务继续运行。"
+                       : L"灵动岛已关闭。可先选择内容，再返回开启灵动岛。", 116);
+    const wchar_t *labels[] = {L"正在播放", L"文件进度", L"专注计时", L"会议提醒",
+                               L"音量和亮度", L"系统状态", L"在顶边显示会议标题", L"微信消息提醒"};
+    const wchar_t *notes[] = {
+        L"跟随正在播放的媒体，暂停后短暂保留控制。",
+        L"查看岚的更新下载、中转站压缩和图片转换进度。",
+        L"离开效率中心后，查看本轮专注剩余时间。",
+        L"提前 15 分钟显示，提前 5 分钟和开始时提醒。",
+        L"仅在数值改变时短暂显示，连续调节合并为一条。",
+        L"短暂显示电源、音频输出、大写锁定和勿扰状态。",
+        L"关闭后，主动打开周历或活动列表才能看到标题。",
+        L"微信任务栏闪动时提醒，点击回微信。隐藏发信人和正文。"};
+    static_assert(size(labels) == notch::Options::Count && size(notes) == size(labels));
+    group(142, 248);
+    group(402, 248);
+    for (int i = 0; i < notch::Options::Count; ++i) {
+        int id = 870 + i;
+        float y = 176 + i * 60 + (i >= 4 ? 20 : 0);
+        auto target = centered(509, y, 514, 58);
+        bool hot = zone(id, target);
+        if (hot)
+            r.roundBox(target, 13, 0xffffff, .085f * a);
+        r.caption(labels[i], 265, y - 11, 409, 17, a, 520, 0xffffff, -1);
+        r.caption(notes[i], 265, y + 13, 409, 14, a * .73f, 420, 0xffffff, -1);
+        toggleGlass(y, islandSwitch[i].value(t), hot);
+    }
 } else if (hub == 34) {
     group(110, 267);
     row(844, 142, L"玻璃与色彩");

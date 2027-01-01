@@ -248,6 +248,8 @@ struct Pad {
     }
     Box panel() const { return centered(cx(), cy(), 946, 680); }
     Box searchBox() const {
+        if (quick && attached96)
+            return attachedField();
         if (quick)
             return centered(cx(), 100, 730, 84);
         return centered(cx(), 96,
@@ -1398,7 +1400,7 @@ struct Pad {
         if(actionOpen.to){fileMenuDown=fileMenuHit(p);if(!inside(actionsBox(),p))closeFileMenu();return;}
         if(!ui.active()&&searching()&&!inFolder()&&photoPath.empty()){
             auto box=outerSpot();
-            if(quick&&abs(p.x-box.right+15)<15&&abs(p.y-box.bottom+15)<15&&win&&!test){
+            if(quick&&inside(resizeGrip(box),p)&&win&&!test){
                 scaleDrag=true;GetCursorPos(&scaleOrigin);dragScale=searchScale;SetCapture(win);return;
             }
             if(GetKeyState(VK_CONTROL)<0||GetKeyState(VK_SHIFT)<0){
@@ -1452,7 +1454,7 @@ struct Pad {
         mouse = p;
         if (dockPress(p) || searchButton(p))
             return;
-        if (quick && inside(searchBox(), p) && p.x > cx() + 272) {
+        if (quick && inside(searchBox(), p) && (attached96 ? inside(escapeKey(), p) : p.x > cx() + 272)) {
             hide();
             return;
         }
@@ -2007,11 +2009,8 @@ struct Pad {
             return;
         auto b = mi.rcMonitor;
         attached96 = compact && islandOn90 && island && (mi.dwFlags & MONITORINFOF_PRIMARY);
-        if (attached96) {
-            auto docked = island->shape(playing::clock());
-            startWidth96 = 2 * docked.half;
-            startHeight96 = docked.height;
-        }
+        if (attached96)
+            startShape96 = island->shape(playing::clock());
         UINT w = b.right - b.left, h = b.bottom - b.top;
         if (!r.dc || w != r.width || h != r.height || lastScreen != activeScreen) {
             r = Renderer{};
@@ -2131,6 +2130,20 @@ struct Pad {
         case notch::SearchRequest:
             if (island && islandOn90 && !menu && !visible)
                 show(true);
+            return 0;
+        case notch::TaskRequest:
+            if (island && islandOn90 && !menu && !visible) {
+                int targetHub = w == WPARAM(notch::Task::Download) ? 20 :
+                           w == WPARAM(notch::Task::Files) ? 32 :
+                           w == WPARAM(notch::Task::Focus) ? 33 : 0;
+                if (targetHub) {
+                    show();
+                    if (!ui.active())
+                        openSettings();
+                    if (ui.settings())
+                        setHub(targetHub);
+                }
+            }
             return 0;
         case glass::Done:
             loadQuality();
@@ -2325,7 +2338,8 @@ struct Pad {
             if (w == 104) {
                 KillTimer(win, 104);
                 timer90 = 0;
-                if (island && island->visible)
+                nextStatus96 = 0;
+                if (island && island->visible && islandOptions[notch::Options::Focus])
                     island->flash({0xe73e, L"专注结束", L"25 分钟", 1, 0x74ebb4}, playing::clock());
                 MessageBeep(MB_OK);
                 return 0;
@@ -2551,8 +2565,8 @@ struct Pad {
                 GetCursorPos(&pos);
                 ScreenToClient(win, &pos);
                 auto box = outerSpot();
-                if (scaleDrag || (abs(pos.x/(r.unit*searchScale)+quickOffset.x-box.right+15)<15 &&
-                                  abs(pos.y/(r.unit*searchScale)+quickOffset.y-box.bottom+15)<15)) {
+                if (scaleDrag || inside(resizeGrip(box), {pos.x/(r.unit*searchScale)+quickOffset.x,
+                                                          pos.y/(r.unit*searchScale)+quickOffset.y})) {
                     SetCursor(LoadCursorW(nullptr, IDC_SIZENWSE));
                     return TRUE;
                 }
@@ -3170,10 +3184,13 @@ int verify() {
     expect(same, "layout roundtrip");
     return 0;
 }
+#include "verify_island_ui.inl"
 int run(HINSTANCE instance, wstring args) {
     wchar_t path[32768];
     GetModuleFileNameW(nullptr, path, 32768);
     home = fs::path(path).parent_path();
+    if (args == L"--verify-island-ui")
+        return verifyIslandUI();
     if(args.starts_with(L"--read-plugin90 \"")&&args.ends_with(L'"')&&args.size()>18)
         return pad.parseExtension90(args.substr(17,args.size()-18));
     if (args.starts_with(L"--apply "))

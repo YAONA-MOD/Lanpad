@@ -50,14 +50,23 @@ void readLyrics() {
     go(lyricsOpen, 1, at, .32f);
 }
 void click(Hit target, double at) {
-    if (calendarClick(target, at))
+    if (target == OpenWeChat) {
+        if (noticeHit(at) == OpenWeChat) {
+            auto destination = chatTarget;
+            retireAlert(at);
+            if (!WeChatSignal::activate(destination))
+                flash({0xe7ba, L"未能切回微信", L"", -1, 0xffbf81}, at, Feedback::Error);
+        }
+        return;
+    }
+    if (target == Notice || calendarClick(target, at))
         return;
     if (target == Body) {
         if (!flow.to) {
-            if (owner)
+            if (!media.to && !taskCount && owner)
                 requestSearch();
             else
-                expand(true, at);
+                openPrimary(at);
         }
         return;
     }
@@ -92,10 +101,16 @@ void click(Hit target, double at) {
 }
 void pointerDown(P p, double at) {
     movePointer(p, at);
-    if (hot == Outside)
+    if (hot == Outside || hot == Notice)
         return;
     down = pressed = hot;
     downRevision = track.revision;
+    pressedTask = down >= Task0 && down <= Task3 ? tasks[down - Task0] : selectedTask;
+    pressedMedia = media.to > 0;
+    pressedMeeting = upcomingIndex;
+    pressedDay = agenda.selected;
+    pressedEntry = down >= Row0 && down <= Row5 ? agenda.at((down - Row0) / 2) : -1;
+    pressedAlert = alertSerial;
     if (window)
         SetCapture(window);
     go(press, 1, at, .15f);
@@ -110,7 +125,25 @@ void pointerUp(P p, double at) {
     auto button = down;
     if (dragging())
         dragTime = seekAt(p.x);
-    bool accepted = downRevision == track.revision && (dragging() || hit(p, at) == down);
+    bool sameItem = true;
+    if (down == OpenWeChat)
+        sameItem = pressedAlert == alertSerial;
+    if (down >= Row0 && down <= Row5)
+        sameItem = pressedDay == agenda.selected && pressedEntry == agenda.at((down - Row0) / 2);
+    if ((down >= Day0 && down <= Day6) || down == Add)
+        sameItem = pressedDay == agenda.selected;
+    if (down >= Previous && down <= CoverArt)
+        sameItem = downRevision == track.revision;
+    else if (down >= Task0 && down <= Task3)
+        sameItem = pressedTask == tasks[down - Task0];
+    else if (down == Badge || (down == Body && !media.to))
+        sameItem = pressedTask == selectedTask;
+    if (down == Body && !flow.to && pressedMedia != (media.to > 0))
+        sameItem = false;
+    if ((down == Badge || (down >= Task0 && down <= Task3)) &&
+        pressedTask == Task::Meeting && pressedMeeting != upcomingIndex)
+        sameItem = false;
+    bool accepted = sameItem && (dragging() || hit(p, at) == down);
     cancel(at);
     if (hit(p, at) != Outside)
         movePointer(p, at);
@@ -212,10 +245,7 @@ void visibility(bool isLauncher, bool less) {
         reduced = less;
         dirty = true;
         if (reduced) {
-            for (auto m : {&flow,      &reveal,    &media,       &hover,          &transition,  &press,
-                           &play,      &emphasis,  &seekLift,    &lyricsOpen,     &toast,       &lyricFade,
-                           &lightX,    &lightY,    &alertMotion, &activityMotion, &levelMotion, &agendaMotion,
-                           &dayMotion, &alertSize, &peek,        &taskFill,       &swapTask,    &counterFade})
+            for (auto m : motions(*this))
                 m->set(m->to);
             for (auto &m : levels)
                 m.set(0);
@@ -224,7 +254,7 @@ void visibility(bool isLauncher, bool less) {
     launcher = isLauncher;
     bool show = !isLauncher && !paused && !blocked(window);
     if (source)
-        source->display(show, show && !reduced);
+        source->display(show, show && !reduced && options[Options::Media]);
     if (show == visible)
         return;
     visible = show;
@@ -236,8 +266,11 @@ void visibility(bool isLauncher, bool less) {
         hot = Outside;
         insideIsland = false;
         enterAt = leaveAt = alertUntil = 0;
+        chatTarget = {};
         alertMotion.set(0);
         calendarTab = false;
+        taskTab = false;
+        taskView.set(0);
         agendaMotion.set(0);
         flow.set(0);
         reveal.set(0);
@@ -259,7 +292,9 @@ void schedule(double at) {
     for (double event : {down == Outside ? enterAt : 0., leaveAt, toastUntil, seekUntil, alertUntil})
         if (event > 0)
             seconds = min(seconds, event - at);
-    if (flow.to && !calendar() && track.playing && !dragging())
+    if (pauseUntil && !insideIsland && down == Outside && !flow.to && !flow.active(at))
+        seconds = min(seconds, pauseUntil - at);
+    if (flow.to && !calendar() && !taskTab && track.playing && !dragging())
         seconds = min(seconds, reduced ? .5 : .075);
     if (seconds < 998)
         SetTimer(window, 2, UINT(clamp(seconds * 1000. + 1, 10., 60000.)), nullptr);
@@ -319,6 +354,10 @@ bool pump(bool showing, bool less, ID3D11Device *shared = nullptr, bool software
 }
 LRESULT event(UINT msg, WPARAM w, LPARAM l) {
     double at = playing::clock();
+    if (wechat.sink && msg == wechat.message) {
+        onShellEvent(w, HWND(l), at);
+        return 0;
+    }
     P p = {GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale};
     switch (msg) {
     case playing::Volume:
@@ -326,20 +365,23 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
             eventVolume(unsigned(w), !!l, at);
         return 0;
     case playing::Quiet:
+        if (w && chatTarget.window)
+            retireAlert(at);
         if (visible)
-            flash({0xe708, w ? L"已开启勿扰" : L"已关闭勿扰", L""}, at);
+            flash({0xe708, w ? L"已开启勿扰" : L"已关闭勿扰", L""}, at, Feedback::Input);
         return 0;
     case WM_POWERBROADCAST:
         if (w == PBT_POWERSETTINGCHANGE && l)
             powerEvent(*reinterpret_cast<POWERBROADCAST_SETTING *>(l), at);
         return TRUE;
     case WM_MOUSEWHEEL:
-        if (calendar() && flow.to) {
+        if (calendar() && flow.to && hot != Badge) {
             agenda.scroll = clamp(agenda.scroll + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), 0,
                                   max(0, agenda.countDay() - 3));
+            refreshMeeting(at);
             dirty = true;
-        } else if (active.icon)
-            updateActivity(at, true);
+        } else if (taskCount > 1 && !dragging())
+            updateActivity(at, GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1);
         return 0;
     case playing::Changed:
         if (source)
@@ -351,7 +393,8 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
             if (owner) {
                 int on = GetKeyState(VK_CAPITAL) & 1;
                 if (on != caps && visible)
-                    flash({0xe74a, on ? L"大写锁定" : L"小写输入", on ? L"ABC" : L"abc"}, at);
+                    flash({0xe74a, on ? L"大写锁定" : L"小写输入", on ? L"ABC" : L"abc"}, at,
+                          Feedback::Input);
                 caps = on;
                 calendarTick(time(nullptr), at);
             }
@@ -390,7 +433,7 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         return hit({local.x / scale, local.y / scale}, at) != Outside ? HTCLIENT : HTTRANSPARENT;
     }
     case WM_SETCURSOR:
-        SetCursor(LoadCursorW(nullptr, (hot == Outside || hot == Body) ? IDC_ARROW : IDC_HAND));
+        SetCursor(LoadCursorW(nullptr, (hot == Outside || hot == Body || hot == Notice) ? IDC_ARROW : IDC_HAND));
         return TRUE;
     case WM_MOUSEMOVE: {
         TRACKMOUSEEVENT request = {sizeof(request), TME_LEAVE, window};
@@ -461,6 +504,7 @@ bool create(bool useMedia = true) {
     return true;
 }
 ~Island() {
+    wechat.listen(nullptr, false);
     if (window)
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
     for (auto h : registrations)

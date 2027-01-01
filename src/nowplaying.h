@@ -33,6 +33,7 @@ struct Snapshot {
 struct Controller {
     virtual ~Controller() = default;
     virtual Snapshot read() = 0;
+    virtual bool notificationsMuted() const { return false; }
     virtual void display(bool visible, bool meter) = 0;
     virtual void command(Action op, uint64_t revision, double position = 0) = 0;
 };

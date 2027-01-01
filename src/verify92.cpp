@@ -14,12 +14,15 @@
 #include "motion.h"
 #include "nowplaying.h"
 #include "island92.h"
+#include "verify_island_insets.h"
 using notch::Island;
 struct Commands final : playing::Controller {
     unsigned calls = 0;
     playing::Action action{};
     double last = -1;
     playing::Snapshot read() override { return {}; }
+    bool quiet = false;
+    bool notificationsMuted() const override { return quiet; }
     void display(bool, bool) override {}
     void command(playing::Action op, uint64_t, double target) override {
         calls++;
@@ -54,6 +57,7 @@ static int verify(bool film) {
     sample.levels = {.23f, .6f, .88f, .46f, .68f, .28f};
     constexpr float x = Island::cx;
     if (!film) {
+#include "verify_island_activities.inl"
         auto cues =
             notch::parseLyrics("[offset:60]\r\n[00:12.83][01:44]first\r\n[00:02]second\n[00:60.50]bad\n");
         expect(cues.size() == 3 && abs(cues[0].first - 1.94) < .001 && cues[2].second == L"first",
@@ -278,10 +282,11 @@ static int verify(bool film) {
         split.tick(1.8);
         expect(!split.flow.to, "press holds satellite in place");
         split.pointerUp(badge, 1.81);
-        expect(split.flow.to && split.insideIsland && split.satellite(2.2).open == 0,
-               "satellite merges into footer");
-        split.click(Island::Badge, 2.25);
-        expect(split.active.title == split.focusTime.title, "cycle running activities");
+        expect(split.flow.to && split.taskTab && split.insideIsland && split.satellite(2.2).open == 0 &&
+                   split.hit({x, 90}, 2.25) == Island::Task0 && split.hit({x, 158}, 2.25) == Island::Task0 + 1,
+               "satellite opens its own tasks, not media controls");
+        split.event(WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+        expect(split.active.title == split.focusTime.title, "wheel cycles running activities");
         split.click(Island::Calendar, 2.4);
         expect(split.calendar() && split.hit({x + 150, 31}, 2.95) == Island::Search &&
                    split.hit({x + 104, 31}, 2.95) == Island::Add,
@@ -378,6 +383,11 @@ static int verify(bool film) {
                           {day, -1, L"整理预览素材", true},
                           {day + chrono::days(1), 640, L"拍摄产品视频"}};
     };
+    auto insets = [&](double at, const wchar_t *name) {
+        auto b = s.shape(at);
+        auto key = RectF(s.layout.left(), notch::Layout::inset, s.layout.right(), b.height - notch::Layout::inset);
+        saveInsetGuide(r, dir / name, RectF(b.cx - b.half, 0, b.cx + b.half, b.height), key);
+    };
     auto progress = [&](int n, double at) {
         s.work = {0xe896, L"下载更新", to_wstring(n) + L"%", float(n) / 100.f};
         s.updateActivity(at);
@@ -466,9 +476,11 @@ static int verify(bool film) {
     s.receive(sample, 1);
     frame(1.5, L"island-compact.png");
     s.movePointer({x, 1}, 2);
-    s.tick(2.15);
-    frame(2.20, L"island-mid.png");
+    s.tick(2.22);
+    frame(2.27, L"island-mid.png");
+    frame(2.30, L"island-revealing.png");
     frame(3, L"island-player.png");
+    insets(3, L"island-player-insets.png");
     s.pointerDown({x + 32, 103}, 3.1);
     frame(3.5, L"island-scrub.png");
     s.pointerUp({x + 32, 103}, 3.6);
@@ -491,6 +503,7 @@ static int verify(bool film) {
     agendaDemo();
     s.expand(true, 6);
     frame(6.6, L"island-calendar.png");
+    insets(6.6, L"island-calendar-insets.png");
     s.flow.set(0);
     s.reveal.set(0);
     s.eventVolume(68, false, 6.7);
@@ -531,6 +544,52 @@ static int verify(bool film) {
     s.click(Island::Calendar, 12.13);
     frame(12.14, L"island-reduced.png");
     expect(!r.soft.texture, "no blur with reduced motion");
+    s.work.detail = L"4.2 MB / 6.2 MB";
+    s.updateActivity(12.145);
+    s.click(Island::Badge, 12.15);
+    frame(12.16, L"island-task.png");
+    s.fileWork = {0xe7b8, L"压缩文件", L"38%", .38f, 0x81e2cb};
+    s.focusTime = {0xe916, L"专注计时", L"12:34", .50f};
+    s.upcoming = {0xe787, L"产品设计评审", L"14:00", -1, 0xffcf79};
+    s.updateActivity(12.17);
+    frame(12.18, L"island-tasks.png");
+    insets(12.18, L"island-tasks-insets.png");
+    s.click(Island::Music, 12.19);
+    s.eventVolume(73, false, 12.20);
+    frame(12.21, L"island-both.png");
+    s.expand(false, 12.22);
+    frame(12.23, L"island-meter-split.png");
+    s.visible = true;
+    s.options.on[notch::Options::WeChat] = true;
+    s.chatSignal({HWND_MESSAGE, 99}, 1, 12.231);
+    frame(12.232, L"island-wechat.png");
+    s.expand(true, 12.233);
+    frame(12.234, L"island-wechat-band.png");
+    insets(12.234, L"island-wechat-insets.png");
+    s.showTasks(12.235);
+    frame(12.236, L"island-wechat-tasks.png");
+    s.click(Island::Music, 12.237);
+    s.retireAlert(12.238);
+    s.fileWork = s.focusTime = s.upcoming = {};
+    s.updateActivity(12.24);
+    track.title = L"长标题检查 · 昨日的星空与今日的远山 · 高分辨率现场录音";
+    track.artist = L"第一演奏者、第二演奏者、第三演奏者与合唱团 · 录音工作室";
+    track.duration = track.maxSeek = 45217;
+    track.position = 31816;
+    track.captured = 12.241;
+    track.revision++;
+    s.receive(sample, 12.241);
+    s.lyrics = {{0, L"这一行用来检查长文本和底栏之间的距离，并确认文字会在边界内结束"}};
+    s.lyricsOpen.set(1);
+    frame(12.242, L"island-long.png");
+    s.movePointer({Island::cx + Island::halfBar - 1, Island::lineY}, 12.243);
+    frame(12.244, L"island-long-scrub.png");
+    s.leave(12.245);
+    s.lyrics.clear();
+    s.lyricsOpen.set(0);
+    s.alertMotion.set(0);
+    s.alertUntil = 0;
+    s.expand(true, 12.25);
     wallpaper.Reset();
     s.freeSurface();
     s.createSurface(true);
@@ -645,6 +704,38 @@ static int verifyDesktop(bool software) {
     inspect("alert", 0, true);
     ShowWindow(island.window, SW_HIDE);
     DestroyWindow(panel);
+    // Use only a private hidden test window. Observe the real Windows taskbar
+    // event and verify that a non-WeChat application cannot raise a chat alert.
+    auto pulse = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, L"Lanpad test", WS_OVERLAPPEDWINDOW,
+                                 0, 0, 2, 2, nullptr, nullptr, wc.hInstance, nullptr);
+    bool gotSignal = false;
+    island.options.on[notch::Options::WeChat] = true;
+    island.visible = true;
+    island.configureSignals(playing::clock());
+    if (pulse && island.wechat.sink) {
+        FLASHWINFO hint{sizeof(hint), pulse, FLASHW_TRAY, 1, 200};
+        FlashWindowEx(&hint);
+        auto until = GetTickCount64() + 800;
+        while (!gotSignal && GetTickCount64() < until) {
+            MSG msg{};
+            while (PeekMessageW(&msg, island.window, island.wechat.message, island.wechat.message, PM_REMOVE)) {
+                if (msg.wParam == HSHELL_FLASH && HWND(msg.lParam) == pulse)
+                    gotSignal = true;
+                DispatchMessageW(&msg);
+            }
+            if (!gotSignal)
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, 15, QS_POSTMESSAGE);
+        }
+        hint.dwFlags = FLASHW_STOP;
+        FlashWindowEx(&hint);
+    }
+    island.options.on[notch::Options::WeChat] = false;
+    island.configureSignals(playing::clock());
+    bool safe = gotSignal && !island.chatTarget.window && !island.wechat.sink;
+    cout << (safe ? "PASS " : "FAIL ") << "taskbar pulse delivered, unrelated window ignored, listener removed" << endl;
+    failures += !safe;
+    if (pulse)
+        DestroyWindow(pulse);
     UnregisterClassW(wc.lpszClassName, wc.hInstance);
     DeleteObject(wc.hbrBackground);
     return failures ? 1 : 0;
