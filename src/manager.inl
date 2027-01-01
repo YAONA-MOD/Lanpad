@@ -43,7 +43,8 @@ void buildFamilies() {
 }
 void toggleManagerPause() {
     pausedWalk = !pausedWalk;
-    if(files60)files60->paused=pausedWalk;
+    if(files60)files60->setPaused(pausedWalk);
+    if(!pausedWalk && watch && watch->first && win)SetTimer(win,91,250,nullptr);
     if (driveScan)
         driveScan->paused = pausedWalk;
     if (!pausedWalk && !driveScan)

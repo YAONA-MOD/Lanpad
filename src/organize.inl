@@ -130,6 +130,8 @@ void pollScan() {
     wakeUntil = max(wakeUntil, t + .05);
     glass::asyncRefresh(win, cat, false, filtered);
     startDrives();
+    // Shell discovery can finish well after graphics entered deep idle.
+    if(!visible && !desktopBar && !r.dc && !driveScan && opt[Energy])idleSoon();
 }
 void checkpoint() {
     if (committed.root.empty())

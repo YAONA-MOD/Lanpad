@@ -97,6 +97,65 @@ struct Pad {
         return centered(lerp(origin.x, cx(), v), lerp(origin.y + previewY, cy(), v),
                         lerp(startSize, 946.f, v), lerp(startSize, 680.f, v));
     }
+    struct FirstTiles {
+        vector<App> apps;
+        vector<vector<UINT32>> pixels;
+        vector<future<void>> jobs;
+    };
+    // Begin decoding before D3D initialization. Tasks only read the copied application records.
+    unique_ptr<FirstTiles> startTiles(bool cold) {
+        if (!win || quick || visible || (!cold && !r.dc))
+            return {};
+        auto job = make_unique<FirstTiles>();
+        auto &batch = job->apps;
+        auto add = [&](const wstring &key) {
+            auto a = cat.apps.find(key);
+            if (a != cat.apps.end() && (cold || !r.icons.contains(a->second.name)))
+                batch.push_back(a->second);
+        };
+        for (int i = 0; i < min(int(visibleRoot.size()), columns * opt[Rows]); i++) {
+            auto &k = visibleRoot[i];
+            if (cat.apps.contains(k))
+                add(k);
+            else if (auto it = folderView.find(k); it != folderView.end()) {
+                auto &items = it->second;
+                for (int j = 0; j < min(4, int(items.size())); j++)
+                    add(items[j]);
+            }
+        }
+        if (batch.empty())
+            return {};
+        WIN32_FIND_DATAW match{};
+        auto first = FindFirstFileW((dataDir / L"Glass" / L"*.custom").c_str(), &match);
+        bool custom = first != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_NOT_FOUND;
+        if (first != INVALID_HANDLE_VALUE)
+            FindClose(first);
+        int lanes = batch.size() >= 16 ? clamp(int(thread::hardware_concurrency() / 2), 2, 6) : 1;
+        job->pixels.resize(batch.size());
+        auto read = [data = job.get(), lanes, variant = iconMode, palette = theme, custom](int start) {
+            for (int i = start; i < int(data->apps.size()); i += lanes)
+                data->pixels[i] = Renderer::decode(data->apps[i], variant, palette, custom);
+        };
+        for (int i = 1; i < lanes; i++)
+            job->jobs.emplace_back(async(launch::async, read, i));
+        if (cold)
+            job->jobs.emplace_back(async(launch::async, read, 0));
+        else
+            read(0);
+        return job;
+    }
+    void finishTiles(unique_ptr<FirstTiles> batch) {
+        if (!batch)
+            return;
+        r.iconStyle = iconMode;
+        r.radiusPC = opt[Roundness];
+        for (auto &task : batch->jobs)
+            task.get();
+        for (size_t i = 0; i < batch->apps.size(); i++) {
+            r.icons[batch->apps[i].name] = r.upload(batch->pixels[i]);
+            vector<UINT32>().swap(batch->pixels[i]);
+        }
+    }
     void primePage() {
         if (!win || quick || visible || !r.dc)
             return;
@@ -105,46 +164,7 @@ struct Pad {
             r.iconStyle = iconMode;
         }
         r.radiusPC = opt[Roundness];
-        vector<App> batch;
-        auto load = [&](const wstring &key) {
-            auto &a = cat.apps.at(key);
-            if (!r.icons.contains(a.name))
-                batch.push_back(a);
-        };
-        for (int i = 0; i < min(int(results.size()), grid(false).capacity()); i++) {
-            auto &k = results[i];
-            if (cat.apps.contains(k))
-                load(k);
-            else if (folderView.contains(k)) {
-                auto &items = folderView.at(k);
-                for (int j = 0; j < min(4, int(items.size())); ++j)
-                    load(items[j]);
-            }
-        }
-        if (batch.empty())
-            return;
-        // Independent readers, all D2D resource creation stays on the window thread.
-        WIN32_FIND_DATAW match{};
-        auto first = FindFirstFileW((dataDir / L"Glass" / L"*.custom").c_str(), &match);
-        bool checkCustom = first != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_NOT_FOUND;
-        if (first != INVALID_HANDLE_VALUE)
-            FindClose(first);
-        int lanes = batch.size() >= 16 ? clamp(int(thread::hardware_concurrency() / 2), 2, 6) : 1;
-        vector<vector<UINT32>> tilesData(batch.size());
-        auto job = [&](int offset) {
-            for (int j = offset; j < int(batch.size()); j += lanes)
-                tilesData[j] = Renderer::decode(batch[j], iconMode, theme, checkCustom);
-        };
-        vector<future<void>> tasks;
-        for (int i = 1; i < lanes; i++)
-            tasks.emplace_back(async(launch::async, job, i));
-        job(0);
-        for (int i = 0; i < lanes; i++) {
-            if (i)
-                tasks[i - 1].get();
-            for (int j = i; j < int(batch.size()); j += lanes)
-                r.icons[batch[j].name] = r.upload(tilesData[j]);
-        }
+        finishTiles(startTiles(false));
     }
     void reveal(bool enter) {
         if (enter) {
@@ -1903,11 +1923,13 @@ struct Pad {
         if (!GetMonitorInfoW(activeScreen, &info))
             return;
         auto b = info.rcMonitor;
+        auto firstTiles = startTiles(true);
         r.init(win, b.right - b.left, b.bottom - b.top, false, activeScreen, parked.Get());
-        parked.Reset();
-        r.theme = theme;
         double deviceEnd = now();
-        r.wallpaper(wallStyle());
+        restoreBackground();
+        if (log)
+            *log << "GPU backdrop reused " << r.restoredWall << endl;
+        finishTiles(move(firstTiles));
         t = now();
         if (log)
             *log << "Device init (ms) " << (deviceEnd - initStart) * 1000 << " background (ms) "
@@ -1948,10 +1970,10 @@ struct Pad {
         UINT w = b.right - b.left, h = b.bottom - b.top;
         if (!r.dc || w != r.width || h != r.height || lastScreen != activeScreen) {
             r = Renderer{};
+            auto firstTiles = startTiles(true);
             r.init(win, w, h, false, activeScreen, parked.Get());
-            parked.Reset();
-            r.theme = theme;
-            r.wallpaper(wallStyle());
+            restoreBackground();
+            finishTiles(move(firstTiles));
         }
         t = now();
         if (!visible) {
@@ -1964,6 +1986,8 @@ struct Pad {
         reveal(true);
         wakeUntil = max(wakeUntil, t + .60);
         visible = true;
+        if(files60)files60->foreground=true;
+        SetTimer(win,95,850,nullptr);
         if (quick) {
             search();
             filter.set(1);
@@ -2124,8 +2148,10 @@ struct Pad {
             resetBlink = true;
             systemLight();
             needsLayer = true;
-            if (w == SPI_SETDESKWALLPAPER)
+            if (w == SPI_SETDESKWALLPAPER){
                 Renderer::wallpaperCache() = {};
+                restingWall={};
+            }
             if (r.dc && (w == SPI_SETDESKWALLPAPER || opt[LinkDesktop])) {
                 r.walls.clear();
                 r.wallpaper(desktopBar && wallStyle() == 3 ? 1 : wallStyle());
@@ -2208,14 +2234,42 @@ struct Pad {
                 reinterpret_cast<DEV_BROADCAST_HDR *>(l)->dbch_devicetype == DBT_DEVTYP_VOLUME)
                 SetTimer(win, 85, 2000, nullptr);
             return DefWindowProcW(win, msg, w, l);
+        case appChangeMsg:
+            if (watch && watch->first)
+                SetTimer(win, 91, 1850, nullptr);
+            return 0;
+        case finder::Store::Settled:
+            if (!visible && !desktopBar)
+                idleSoon();
+            return 0;
         case finder::Changed:
-            receiveFiles();return 0;
+            receiveFiles();
+            return 0;
         case WM_TIMER:
-            if(w==97){finishCopy66();return 0;}
-            if(w==95){pollFiles();return 0;}
-            if(w==96){KillTimer(win,96);if(visible)wakeUntil=max(wakeUntil,t+.012);return 0;}
-            if(w==removalTimer){pollRemoval();return 0;}
-            if(w==91){collectChanges();return 0;}
+            if (w == 97) {
+                finishCopy66();
+                return 0;
+            }
+            if (w == 95) {
+                pollFiles();
+                return 0;
+            }
+            if (w == 96) {
+                KillTimer(win, 96);
+                if (visible)
+                    wakeUntil = max(wakeUntil, t + .012);
+                return 0;
+            }
+            if (w == removalTimer) {
+                pollRemoval();
+                return 0;
+            }
+            if (w == 91) {
+                KillTimer(win,91);
+                collectChanges();
+                if(watch && watch->first && !pausedWalk)SetTimer(win,91,1200,nullptr);
+                return 0;
+            }
             if (w == 85) {
                 watch.reset();firstWalk=false;restartFiles();
                 KillTimer(win, 85);
@@ -3396,6 +3450,19 @@ int run(HINSTANCE instance, wstring args) {
         double cold = now();
         pad.warm(&report);
         report << "Deep idle to ready (ms) " << (now() - cold) * 1000 << endl;
+        if (!pad.r.dc || !pad.r.wall || pad.r.icons.empty() || pad.restingWall.surface || pad.parked)
+            throw E_FAIL;
+        if (soak) {
+            for (int cycle = 0; cycle < 5; ++cycle) {
+                auto tint = pad.r.autoTint;
+                pad.deepIdle();
+                auto cycleStart = now();
+                pad.warm();
+                if (!pad.r.dc || !pad.r.wall || pad.r.icons.empty() || pad.r.autoTint != tint)
+                    throw E_FAIL;
+                report << "Reopen cycle " << cycle + 1 << " ready (ms) " << (now() - cycleStart) * 1000 << endl;
+            }
+        }
         pad.test = true;
         DestroyWindow(win);
         return 0;
@@ -3431,10 +3498,13 @@ int run(HINSTANCE instance, wstring args) {
         if (pad.visible && !pad.opening.to && !pad.opening.active(pad.t)) {
             ShowWindow(win, SW_HIDE);
             pad.visible = false;
+            if(pad.files60)pad.files60->foreground=false;
             pad.quick = false;
             pad.quickOffset = {};
             pad.closeChrome(true);
             pad.clearThumb();pad.cancelFiles();
+            pad.releaseSearchView();
+            pad.pollFiles();
             pad.r.trim();
             pad.idleSoon();
             pad.scheduleBar();

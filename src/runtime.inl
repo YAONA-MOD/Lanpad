@@ -1,14 +1,8 @@
 // 主屏沿用已有配置。副屏只覆盖外观和排序，新应用、路径、图标数据共享。
 wstring profile;
-wstring layoutFile() const {
-    return profile + L"order.tsv";
-}
-wstring previousFile() const {
-    return profile + L"order.previous.tsv";
-}
-wstring prefFile() const {
-    return profile + L"prefs.txt";
-}
+wstring layoutFile() const { return profile + L"order.tsv"; }
+wstring previousFile() const { return profile + L"order.previous.tsv"; }
+wstring prefFile() const { return profile + L"prefs.txt"; }
 static wstring screenId(const MONITORINFOEXW &mi) {
     if (mi.dwFlags & MONITORINFOF_PRIMARY)
         return {};
@@ -92,7 +86,18 @@ void idleSoon() {
         KillTimer(win, 66);
         return;
     }
-    SetTimer(win, 66, 20000, nullptr);
+    SetTimer(win, 66, memoryTight() ? 2500 : 15000, nullptr);
+}
+bool memoryTight() const {
+    MEMORYSTATUSEX m = {sizeof(m)};
+    return GlobalMemoryStatusEx(&m) && (m.dwMemoryLoad >= 85 || m.ullAvailPhys < (1024ULL << 20));
+}
+Renderer::RestingWall restingWall;
+void restoreBackground() {
+    r.theme = theme;
+    r.wallpaper(wallStyle(), parked.Get() == r.gpu.Get() ? &restingWall : nullptr);
+    restingWall = {};
+    parked.Reset();
 }
 void standby() {
     if (visible || desktopBar || test || !opt[Energy])
@@ -101,18 +106,27 @@ void standby() {
         idleSoon();
         return;
     }
-    if(!r.dc){ releaseIdlePages();return; }
+    releaseSearchView();
+    index.terms.clear();
+    engine60.retireCache();
+    if (!r.dc) {
+        if (memoryTight()) {
+            restingWall = {};
+            parked.Reset();
+        }
+        releaseIdlePages();
+        return;
+    }
     r.trim();
     ComPtr<IDXGIDevice3> dx;
     if (SUCCEEDED(r.gpu.As(&dx)))
         dx->Trim();
     // 短时休眠保留设备，避免重复加载驱动。低内存时立即转为深度空闲。
-    MEMORYSTATUSEX status = {sizeof(status)};
-    if (GlobalMemoryStatusEx(&status) && status.dwMemoryLoad > 92) {
+    if (memoryTight()) {
         deepIdle();
         return;
     }
-    SetTimer(win, 67, 100000, nullptr);
+    SetTimer(win, 67, 45000, nullptr);
 }
 ComPtr<ID3D11Device> parked;
 void deepIdle() {
@@ -126,9 +140,17 @@ void deepIdle() {
     sourceArt = {};
     design.clear();
     iconPreview.Reset();
-    MEMORYSTATUSEX mem = {sizeof(mem)};
-    if (!r.software && GlobalMemoryStatusEx(&mem) && mem.dwMemoryLoad < 88)
+    restingWall = {};
+    parked.Reset();
+    if (!r.software && !memoryTight()) {
         parked = r.gpu;
+        restingWall = r.saveWall();
+    }
+    ReadyIcons().swap(ready);
+    if (restingWall.surface || !parked) {
+        vector<UINT32>().swap(Renderer::wallpaperCache().rgba);
+        vector<UINT32>().swap(Renderer::silkPixels());
+    }
     clearThumb();
     packPreview.clear();
     r.dc->SetTarget(nullptr);
@@ -147,7 +169,7 @@ void deepIdle() {
     }
     releaseIdlePages();
 }
-void releaseIdlePages(){
+void releaseIdlePages() {
     index.terms.clear();
     CoFreeUnusedLibrariesEx(0, 0);
     HEAP_OPTIMIZE_RESOURCES_INFORMATION heapOptions = {HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, 0};

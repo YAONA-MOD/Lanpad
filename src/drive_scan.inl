@@ -13,6 +13,7 @@ bool scanDue() const {
     return ec || age < chrono::hours(0) || age >= chrono::hours(24 * 7) ||
            fs::exists(dataDir / L"pending-scan.tsv", ec);
 }
+static constexpr UINT appChangeMsg=WM_APP+49;
 void syncWatcher() {
     if (test || !win)
         return;
@@ -23,8 +24,8 @@ void syncWatcher() {
     }
     if (!watch) {
         watch = make_unique<library::change::Watch>();
+        watch->onPending=[window=win]{PostMessageW(window, appChangeMsg, 0, 0);};
         watch->start(sources.omitted);
-        SetTimer(win, 91, 1200, nullptr);
     }
 }
 void collectChanges() {

@@ -54,6 +54,9 @@ struct Renderer {
         liquid.popover = {};
         liquid.flyout = {};
         liquid.spot = {};
+        liquid.fileLens = {};
+        if(liquid.mini.size()>20)liquid.mini.clear();
+        liquid.sheen = {};
         scene.Reset();
         frozen.Reset();
         liquid.blur.Reset();
@@ -269,10 +272,14 @@ struct Renderer {
         dc->FillRoundedRectangle(RoundedRect(r, rad, rad), g.Get());
     }
     // 柔和的流线与透光层，背景只生成一次，轻微抖动避免渐变色带。
+    static vector<UINT32> &silkPixels() {
+        static vector<UINT32> buffer;
+        return buffer;
+    }
     Bitmap silk(UINT w, UINT h) {
         // 背景只在窗口线程生成。复用一份渐变，设备重建时不用逐像素重算。
         static UINT lastW = 0, lastH = 0;
-        static vector<UINT32> pixels;
+        auto &pixels=silkPixels();
         if (lastW == w && lastH == h && !pixels.empty())
             return bitmap(w, h, pixels.data());
         pixels.resize(size_t(w) * h);
@@ -354,7 +361,38 @@ struct Renderer {
         static Backdrop cache;
         return cache;
     }
-    void wallpaper(int style) {
+    struct RestingWall {
+        ComPtr<IDXGISurface> surface;
+        int style = -1, theme = -1;
+        UINT w = 0, h = 0, tint = 0;
+        float light[12][20]{};
+        wstring path;
+        fs::file_time_type stamp{};
+    };
+    int activeStyle = -1, activeTheme = -1;
+    bool restoredWall = false;
+    RestingWall saveWall() const {
+        RestingWall cache;
+        if (!wall || software || activeStyle < 0)
+            return cache;
+        auto size = wall->GetPixelSize();
+        if (uint64_t(size.width) * size.height > 1500000 || FAILED(wall->GetSurface(&cache.surface)))
+            return {};
+        cache.w = size.width;
+        cache.h = size.height;
+        cache.style = activeStyle;
+        cache.theme = activeTheme;
+        cache.tint = autoTint;
+        memcpy(cache.light, lightMap, sizeof(lightMap));
+        auto &prev = wallpaperCache();
+        cache.path = prev.path;
+        cache.stamp = prev.stamp;
+        return cache;
+    }
+    void wallpaper(int style, const RestingWall *saved = nullptr) {
+        activeStyle = style;
+        activeTheme = theme;
+        restoredWall = false;
         blurReady = false;
         systemBlur = style == 3 && bool(chain);
         if (chain) {
@@ -380,6 +418,22 @@ struct Renderer {
         auto &photo = wallpaperCache();
         error_code ec;
         auto stamp = fs::last_write_time(path, ec);
+        // Rebind only an unchanged wallpaper on the original GPU. Never retain the swapchain or UI.
+        if (saved && saved->surface && style == saved->style && theme == saved->theme &&
+            saved->w == UINT(W * .6f) && saved->h == UINT(H * .6f) &&
+            (style == 2 || (!ec && saved->path == path && saved->stamp == stamp))) {
+            auto prop = BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt());
+            Bitmap restored;
+            if (SUCCEEDED(dc->CreateBitmapFromDxgiSurface(saved->surface.Get(), &prop, &restored))) {
+                wall = move(restored);
+                walls[key] = wall;
+                liquid.source(wall, false);
+                memcpy(lightMap, saved->light, sizeof(lightMap));
+                autoTint = saved->tint;
+                restoredWall = true;
+                return;
+            }
+        }
         if (style != 2 && !ec && photo.path == path && photo.stamp == stamp && !photo.rgba.empty())
             img = bitmap(960, photo.h, photo.rgba.data());
         else if (style != 2 && SUCCEEDED(wic->CreateDecoderFromFilename(

@@ -36,6 +36,10 @@ bool allowed(const fs::path &p, const Keys &omit, bool inspect) {
 struct Watch {
     // Optional file-index client consumes raw paths, independently of the app-catalog filters.
     function<void(const fs::path &,DWORD)> fileEvent;
+    function<void()> onPending,onDegraded;
+    void fallback() {
+        if (!degraded.exchange(true) && onDegraded) onDegraded();
+    }
     mutex gate;
     Work pending;
     atomic<ULONGLONG> first = 0, last = 0;
@@ -45,8 +49,10 @@ struct Watch {
     void note(const fs::path &p, bool subtree, bool shortcut = false) {
         lock_guard lock(gate);
         auto now = GetTickCount64();
-        if (!first)
+        if (!first) {
             first = now;
+            if (onPending) onPending();
+        }
         last = now;
         if (p.empty() && !shortcut)
             pending.overflow = true;
@@ -118,7 +124,7 @@ struct Watch {
                                           nullptr);
                     s->ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
                     if (s->file == INVALID_HANDLE_VALUE || !s->ov.hEvent || !s->arm()) {
-                        degraded = true;
+                        fallback();
                         continue;
                     }
                     events.push_back(s->ov.hEvent);
@@ -126,7 +132,7 @@ struct Watch {
                 }
                 HANDLE wake = CreateEventW(nullptr, TRUE, FALSE, nullptr);
                 if (!wake) {
-                    degraded = true;
+                    fallback();
                     return;
                 }
                 struct Cleanup {
@@ -141,7 +147,7 @@ struct Watch {
                     if (stop.stop_requested())
                         return;
                     if (i >= slots.size()) {
-                        degraded = true;
+                        fallback();
                         break;
                     }
                     auto &s = *slots[i];
@@ -181,13 +187,13 @@ struct Watch {
                             pos += e->NextEntryOffset;
                         }
                     if (!ok || !s.arm()) {
-                        degraded = true;
+                        fallback();
                         slots.erase(slots.begin() + i);
                         events.erase(events.begin() + i);
                     }
                 }
             } catch (...) {
-                degraded = true;
+                fallback();
             }
         });
     }

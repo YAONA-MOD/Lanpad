@@ -42,6 +42,18 @@ int wmain(int argc, wchar_t **argv) {
             }
             check(!live.pages.empty(), "read-only root enumeration and drive filter");
         }
+        {
+            library::change::Watch events;
+            int notices = 0;
+            events.onPending = [&] { ++notices; };
+            events.note(dataDir, false);
+            events.note(dataDir, true);
+            check(notices == 1, "one notification per change burst");
+            events.first = events.last = GetTickCount64() - 2000;
+            auto work = events.take();
+            events.note(dataDir, false);
+            check(!work.empty() && notices == 2, "watch re-arms after event drain");
+        }
         auto root = dataDir / L"files";
         fs::create_directories(root / L"hidden");
         fs::create_directories(root / L"empty");
@@ -136,16 +148,74 @@ int wmain(int argc, wchar_t **argv) {
         while (now() - t < 6 && lookupFile(L"live-note").total)
             Sleep(10);
         check(!lookupFile(L"live-note").total, "real removal notification");
+        s.setPaused(true);
+        ofstream(root / L"paused-note.txt") << "test";
+        Sleep(380);
+        check(!lookupFile(L"paused-note").total, "pause parks notification worker");
+        s.setPaused(false);
+        t = now();
+        while (now() - t < 4 && !lookupFile(L"paused-note").total)
+            Sleep(10);
+        check(lookupFile(L"paused-note").total == 1, "resume replays pending changes");
+        s.setPaused(true);
+        t = now();
         s.builder.request_stop();
         s.builder.join();
+        check(now() - t < 2, "stop interrupts paused wait");
+        s.setPaused(false);
+        {
+            Pages burst;
+            for (int i = 0; i < 128; i++) {
+                auto p = make_shared<Page>();
+                p->begin(root.wstring() + L"\\old");
+                p->add(L"obsolete.png", finder::Picture, 32, 155000);
+                p->begin(root.wstring() + L"\\unit" + to_wstring(i));
+                for (int j = 0; j < 1024; j++)
+                    p->add(j == 0 ? L"新年海报.BMP" : L"TestArchive" + to_wstring(j) + L".JpG",
+                           finder::Picture, 9876, 155000);
+                p->seal();
+                burst.push_back({p, make_shared<unordered_set<unsigned>>(initializer_list<unsigned>{0})});
+            }
+            auto before = Store::heapBytes(burst);
+            auto prev = burst;
+            s.compact(burst, {});
+            auto after = Store::heapBytes(burst);
+            cout << "Incremental heap bytes " << before << " -> " << after << ", pages " << prev.size()
+                 << " -> " << burst.size() << endl;
+            auto hits = [&](Pages &pages, wstring text) {
+                return lookupPages(pages, Query(text, 0), 512, 1, [] { return false; });
+            };
+            check(after < before / 2 && burst.size() < prev.size() && burst.front().page->mapped,
+                  "bounded delta heap and mapped overflow");
+            check(Store::sizeOf(burst) == 131072 && !hits(burst, L"obsolete").total,
+                  "compaction excludes stale groups");
+            for (auto q : {L"xnhb", L"TestArchive1001", L"@图片"}) {
+                auto old = hits(prev, q), fresh = hits(burst, q);
+                check(old.total == fresh.total && old.total && old.hits.size() == fresh.hits.size() &&
+                          equal(old.hits.begin(), old.hits.end(), fresh.hits.begin(),
+                                [](auto &a, auto &b) {
+                                    return a.path == b.path && a.size == b.size && a.day == b.day &&
+                                           a.rank == b.rank;
+                                }),
+                      "compacted results preserve order, case, metadata and previous readers");
+            }
+            check(hits(burst, L"xnhb").total == 128, "all phonetic matches survived");
+        }
+        for (auto &file : fs::directory_iterator(dataDir))
+            check(file.path().extension() != L".delta", "scratch lifetime");
         s.replace({});
-        if (argc > 2 && _wtoi(argv[2])>0) {
+        if (argc > 2 && _wtoi(argv[2]) > 0) {
             int count = _wtoi(argv[2]);
-            ofstream out(scope.cache, ios::binary | ios::trunc);
+            auto stage = scope.cache.wstring() + L".tmp";
+            ofstream out(stage, ios::binary | ios::trunc);
+            Store::StreamCursor cursor;
+            size_t peakHeap = 0;
+            Pages oldest;
             h.key = scope.identity();
             out.write((char *)&h, sizeof(h));
             for (int i = 0; i < count;) {
-                Page page;
+                auto ptr = make_shared<Page>();
+                auto &page = *ptr;
                 for (int k = 0; k < 128 && i < count; k++) {
                     page.begin(root.wstring() + L"\\Folder" + to_wstring(i));
                     for (int j = 0; j < 128 && i < count; j++, i++) {
@@ -156,8 +226,22 @@ int wmain(int argc, wchar_t **argv) {
                 }
                 page.seal();
                 page.write(out);
+                s.pages.push_back({ptr, {}});
+                if (oldest.empty())
+                    oldest = s.copy();
+                peakHeap = max(peakHeap, Store::heapBytes(s.pages));
+                s.mapBatch(out, stage, cursor, 8u << 20);
             }
             out.close();
+            memory();
+            cout << "Streaming peak page heap " << peakHeap / 1048576. << " MiB on " << s.pages.size()
+                 << " pages, mapped " << cursor.first << endl;
+            check(!cursor.disabled && Store::sizeOf(s.pages) == unsigned(count) && peakHeap < 15 * 1048576,
+                  "bounded first-build heap");
+            check(lookupPages(oldest, Query(L"新年", 0), 512, 1, [] { return false; }).total > 0,
+                  "first readers survive remap");
+            check(s.publishCache(stage), "publish while progressive readers active");
+            oldest.clear();
             auto start = now();
             check(s.restore(h) && s.count == unsigned(count), "synthetic catalog");
             cout << count << " records: load " << (now() - start) * 1000 << "ms; disk "

@@ -375,16 +375,20 @@ struct Mapping {
         if (!retired.empty())
             DeleteFileW(retired.c_str());
     }
-    bool open(const fs::path &p) {
-        file = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+    bool open(const fs::path &p, size_t offset = 0, bool growing = false) {
+        file = CreateFileW(p.c_str(), GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_DELETE | (growing ? FILE_SHARE_WRITE : 0), nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         LARGE_INTEGER bytes{};
         if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &bytes) || bytes.QuadPart <= 0 ||
             bytes.QuadPart > 8LL * 1024 * 1024 * 1024)
             return false;
-        size = size_t(bytes.QuadPart);
+        if (offset >= size_t(bytes.QuadPart))
+            return false;
+        size = size_t(bytes.QuadPart) - offset;
         map = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-        return map && (data = (const char *)MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
+        return map && (data = (const char *)MapViewOfFile(map, FILE_MAP_READ, DWORD(offset >> 32),
+                                                          DWORD(offset), size));
     }
 };
 struct Page {
@@ -396,6 +400,28 @@ struct Page {
     const Group *dirs = nullptr;
     const char *chars = nullptr;
     unsigned nrows = 0, ndirs = 0;
+    // Reject unrelated pages without paging in their mapped directory tables.
+    vector<uint64_t> dirBits;
+    void summarize() {
+        unsigned n = 1;
+        while (n < ndirs / 4 && n < 2048)
+            n *= 2;
+        dirBits.assign(n, 0);
+        for (unsigned i = 0; i < ndirs; i++) {
+            auto h = dirs[i].pathHash;
+            dirBits[h & (n - 1)] |= (1ULL << (h >> 58)) | (1ULL << ((h >> 32) & 63));
+        }
+    }
+    bool mightContain(const unordered_set<uint64_t> &keys) const {
+        if (keys.size() > 32 || dirBits.empty())
+            return true;
+        for (auto h : keys) {
+            auto bits = (1ULL << (h >> 58)) | (1ULL << ((h >> 32) & 63));
+            if ((dirBits[h & (dirBits.size() - 1)] & bits) == bits)
+                return true;
+        }
+        return false;
+    }
     void begin(const wstring &dir) {
         auto path = utf8(dir);
         groups.push_back({unsigned(rows.size()), 0, unsigned(pool.size()), unsigned(path.size()),
@@ -432,6 +458,7 @@ struct Page {
         records = rows.data();
         dirs = groups.data();
         chars = pool.data();
+        summarize();
     }
     string_view parent(unsigned i) const { return {chars + dirs[i].offset, dirs[i].len}; }
     void write(ostream &out) const {
@@ -479,7 +506,10 @@ struct Page {
                 (v.compact() && v.nameLen != v.length()))
                 return false;
         }
-        return next == nrows;
+        if (next != nrows)
+            return false;
+        summarize();
+        return true;
     }
 };
 struct Slice {
@@ -851,6 +881,9 @@ struct WorkBudget {
     }
 };
 struct Store {
+    HWND owner = nullptr;
+    atomic<bool> foreground = false;
+    static constexpr UINT Settled = WM_APP + 50;
     WorkBudget budget;
     Pages pages;
     mutex gate;
@@ -860,6 +893,14 @@ struct Store {
     Scope scope;
     int mode = 1;
     mutex dirtyMutex;
+    condition_variable_any changedEvent;
+    void setPaused(bool value) {
+        {
+            lock_guard lock(dirtyMutex);
+            paused = value;
+        }
+        changedEvent.notify_all();
+    }
     Dirty dirty;
     bool overflow = false;
     jthread builder;
@@ -912,6 +953,8 @@ struct Store {
         if (!p.empty() && (!scope.allowed(p) || p.wstring().size() > 32700))
             return;
         lock_guard lock(dirtyMutex);
+        if (dirty.empty() && !overflow)
+            changedEvent.notify_one();
         if (!action || dirty.size() >= 4096) {
             overflow = true;
             return;
@@ -921,8 +964,10 @@ struct Store {
             dirty[p.wstring()] = true;
     }
     bool stop(stop_token token) {
-        while (paused && !token.stop_requested())
-            Sleep(70);
+        if (paused) {
+            unique_lock guard(dirtyMutex);
+            changedEvent.wait(guard, token, [this] { return !paused; });
+        }
         return token.stop_requested();
     }
     bool directories(Volume &vol, const fs::path &root, Paths &out, stop_token token) {
@@ -1092,10 +1137,50 @@ struct Store {
         }
         return true;
     }
+    struct StreamCursor {
+        size_t pos = sizeof(FileHead), first = 0;
+        bool disabled = false;
+    };
+    // The writer only appends to this file. Seal an immutable prefix without duplicating it on disk.
+    // Existing readers keep their exact snapshot until they finish.
+    bool mapBatch(ofstream &out, const fs::path &temp, StreamCursor &cursor, size_t windowBytes) {
+        if (cursor.disabled || !out)
+            return false;
+        const auto end = out.tellp();
+        if (end < 0 || size_t(end) < cursor.pos + windowBytes)
+            return false;
+        cursor.disabled = true;
+        out.flush();
+        SYSTEM_INFO sys{};
+        GetSystemInfo(&sys);
+        size_t base = cursor.pos - cursor.pos % sys.dwAllocationGranularity;
+        auto view = make_shared<Mapping>();
+        if (!out || !view->open(temp, base, true) || view->size != size_t(end) - base)
+            return false;
+        size_t pos = cursor.pos - base;
+        Pages ready;
+        while (pos < view->size) {
+            auto page = make_shared<Page>();
+            if (!page->read(view, pos))
+                return false;
+            ready.push_back({move(page), {}});
+        }
+        {
+            lock_guard lock(gate);
+            if (cursor.first + ready.size() != pages.size())
+                return false;
+            for (auto &s : ready)
+                swap(s, pages[cursor.first++]);
+        }
+        cursor.pos = size_t(end);
+        cursor.disabled = false;
+        return true;
+    }
     void rebuild(stop_token token) {
         building = true;
         mftVolumes = 0;
         bool stream = copy().empty();
+        Pages memoryOnly;
         auto temp = scope.cache;
         temp += L".tmp";
         ofstream out;
@@ -1109,17 +1194,21 @@ struct Store {
         }
         if (out)
             out.write((char *)&head, sizeof(head));
-        Pages fresh;
+        StreamCursor cursor;
         auto publish = [&](shared_ptr<Page> p) {
-            if (out)
+            if (out.is_open() && out)
                 p->write(out);
-            if (stream || scope.cache.empty() || !out)
-                fresh.push_back({p, {}});
+            if (!stream && scope.cache.empty())
+                memoryOnly.push_back({p, {}});
             if (stream) {
-                lock_guard lock(gate);
-                pages.push_back({p, {}});
-                count += p->nrows;
-                ++revision;
+                {
+                    lock_guard lock(gate);
+                    pages.push_back({p, {}});
+                    count += p->nrows;
+                    ++revision;
+                }
+                if (out.is_open())
+                    mapBatch(out, temp, cursor, mode == 0 ? 4u << 20 : 8u << 20);
             }
         };
         Paths fallback;
@@ -1141,16 +1230,20 @@ struct Store {
         out.close();
         if (!stop(token)) {
             if (!out || scope.cache.empty() || !publishCache(temp) || !restore(head)) {
-                if (stream || scope.cache.empty())
-                    replace(move(fresh));
-                else
+                // Streamed pages are already searchable, including on a read-only volume.
+                if (!scope.cache.empty())
                     degraded = true;
+                else if (!stream)
+                    replace(move(memoryOnly));
             }
         }
         if (!scope.cache.empty())
             DeleteFileW(temp.c_str());
         building = false;
+        if (owner && !token.stop_requested())
+            PostMessageW(owner, Settled, 0, 0);
     }
+#include "compact69.inl"
     void patch(Dirty &events, stop_token token) {
         unordered_set<uint64_t> touched;
         Paths shallow, deep;
@@ -1179,11 +1272,12 @@ struct Store {
             for (auto &key : removed)
                 candidates.insert(hash<wstring>{}(wide(key.substr(0, key.size() - 1))));
             for (auto &s : v)
-                for (unsigned j = 0; j < s.page->ndirs; j++) {
-                    auto h = s.page->dirs[j].pathHash;
-                    if (candidates.contains(h))
-                        existing.insert(h);
-                }
+                if (s.page->mightContain(candidates))
+                    for (unsigned j = 0; j < s.page->ndirs; j++) {
+                        auto h = s.page->dirs[j].pathHash;
+                        if (candidates.contains(h))
+                            existing.insert(h);
+                    }
             erase_if(removed, [&](auto &key) {
                 return !existing.contains(hash<wstring>{}(wide(key.substr(0, key.size() - 1))));
             });
@@ -1198,6 +1292,8 @@ struct Store {
             if (stop(token))
                 return;
             auto &p = *s.page;
+            if (removed.empty() && !p.mightContain(touched))
+                continue;
             shared_ptr<unordered_set<unsigned>> dirtySet;
             for (unsigned i = 0; i < p.ndirs; i++) {
                 if (s.hidden && s.hidden->contains(i))
@@ -1231,6 +1327,8 @@ struct Store {
         enumerate(move(shallow), false, token, add);
         enumerate(move(roots), true, token, add);
         if (!stop(token))
+            compact(v, token);
+        if (!stop(token))
             replace(move(v));
     }
     void run(stop_token token, bool force) {
@@ -1239,34 +1337,53 @@ struct Store {
         SetThreadErrorMode(SEM_FAILCRITICALERRORS, nullptr);
         library::change::Watch watch;
         watch.fileEvent = [this](const fs::path &p, DWORD a) { changed(p, a); };
+        watch.onDegraded = [this] {
+            lock_guard guard(dirtyMutex);
+            degraded = true;
+            changedEvent.notify_one();
+        };
         watch.start({}, scope.roots);
         FileHead head;
         if (force || !restore(head) || !replay(head, token))
             rebuild(token);
         uint64_t built = GetTickCount64();
         while (!stop(token)) {
-            for (int i = 0; i < 15 && !token.stop_requested(); i++)
-                Sleep(20);
             Dirty batch;
-            bool full;
+            bool full = false;
             {
-                lock_guard lock(dirtyMutex);
+                unique_lock guard(dirtyMutex);
+                // Wake once on the first event. A bounded window merges rename pairs and bursts.
+                auto remaining = [&] {
+                    const ULONGLONG interval = overflow ? 30000ULL : degraded ? 1800000ULL : 86400000ULL;
+                    auto age = GetTickCount64() - built;
+                    return chrono::milliseconds(age >= interval ? 0 : interval - age);
+                };
+                const bool wasDegraded = degraded, wasOverflow = overflow;
+                changedEvent.wait_for(guard, token, remaining(), [&] {
+                    return paused || !dirty.empty() || degraded != wasDegraded || overflow != wasOverflow ||
+                           (overflow && remaining().count() == 0);
+                });
+                if (!dirty.empty() && !paused && remaining().count() > 0)
+                    changedEvent.wait_for(guard, token,
+                                          chrono::milliseconds(mode == 0              ? 280
+                                                               : mode == 2            ? 55
+                                                               : owner && !foreground ? 240
+                                                                                      : 110),
+                                          [&] { return paused || dirty.size() >= 4096; });
+                if (token.stop_requested())
+                    break;
+                if (paused)
+                    continue;
+                full = remaining().count() == 0;
+                if (full)
+                    overflow = false;
                 batch.swap(dirty);
-                full = exchange(overflow, false);
             }
-            degraded = watch.degraded.load();
-            auto age = GetTickCount64() - built;
-            if ((full && age >= 30000) || age > (degraded ? 1800000ULL : 86400000ULL)) {
+            if (full) {
                 rebuild(token);
                 built = GetTickCount64();
-            } else {
-                if (full) {
-                    lock_guard lock(dirtyMutex);
-                    overflow = true;
-                }
-                if (!batch.empty())
-                    patch(batch, token);
-            }
+            } else if (!batch.empty())
+                patch(batch, token);
         }
     }
     void start(Scope input, int m, bool force = false) {
@@ -1375,6 +1492,12 @@ struct Service {
     size_t limit = 512;
     bool external = false;
     HWND target = nullptr;
+    bool idleTrim = false;
+    void retireCache() {
+        lock_guard guard(lock);
+        idleTrim = true;
+        wake.notify_one();
+    }
     jthread worker;
     void start(HWND hwnd) {
         target = hwnd;
@@ -1384,9 +1507,17 @@ struct Service {
             uint64_t ticket = 0;
             while (!token.stop_requested()) {
                 unique_lock guard(lock);
-                wake.wait(guard, token, [&] { return ticket != request; });
+                wake.wait(guard, token, [&] { return ticket != request || idleTrim; });
                 if (token.stop_requested())
                     break;
+                if (exchange(idleTrim, false)) {
+                    while (!cache.items.empty() && (cache.items.size() > 2 || cache.cost > 128 * 1024)) {
+                        cache.cost -= cache.items.back().cost;
+                        cache.items.pop_back();
+                    }
+                    if (ticket == request)
+                        continue;
+                }
                 ticket = request;
                 auto history = move(recent);
                 auto data = move(store);

@@ -31,6 +31,8 @@ void restartFiles(bool rebuild = false) {
         scope.omitted.push_back(home.wstring());
         scope.omitted.push_back(dataDir.wstring());
         files60 = make_shared<finder::Store>();
+        files60->owner = win;
+        files60->foreground = visible;
         files60->paused = pausedWalk;
         files60->start(move(scope), fileMode, rebuild);
     } else if (!scope.cache.empty()) {
@@ -50,7 +52,8 @@ void startFiles() {
     }
     engine60.start(win);
     restartFiles();
-    SetTimer(win, 95, 850, nullptr);
+    if (visible)
+        SetTimer(win, 95, 850, nullptr);
 }
 void sendFiles() {
     if (!files60 || !finder::Query(query, resultGroup).valid)
@@ -67,6 +70,8 @@ void pollFiles() {
             miniJob.get();
         if (vectorJob.valid() && vectorJob.wait_for(chrono::seconds(0)) == future_status::ready)
             vectorJob.get();
+        if (win && !mediaJob.valid() && !miniJob.valid() && !vectorJob.valid())
+            KillTimer(win, 95);
         return;
     }
     if (ui.settings() && hub == 28)
@@ -140,6 +145,18 @@ void receiveFiles() {
     needsLayer = true;
     r.blurReady = false;
     wakeUntil = max(wakeUntil, t + .45);
+}
+void releaseSearchView() {
+    // No result points into these containers across a close. Preserve the catalog, stars and queries.
+    index.extra.clear();
+    Keys().swap(baseResults);
+    Keys().swap(results);
+    decltype(metadata)().swap(metadata);
+    decltype(minis)().swap(minis);
+    pickedFiles66.clear();
+    query.clear();
+    previousQuery.clear();
+    positionText(0);
 }
 void cancelFiles() {
     if (files60)

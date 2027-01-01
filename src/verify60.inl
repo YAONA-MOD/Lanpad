@@ -143,6 +143,20 @@
         u.reset();
         expect(!u.mediaData.player && !u.surface60 && !u.videoArt && !u.photoArt && u.minis.empty(),
                "release playback and cached textures");
+        u.query = L"@图片";
+        u.results.reserve(65536);
+        u.baseResults.reserve(4096);
+        u.metadata.reserve(65536);
+        u.index.extra[L"discard"] = {L"result", L"file", L"", 0};
+        u.releaseSearchView();
+        expect(u.index.extra.empty() && u.results.capacity() < 100 && u.metadata.bucket_count() < 100 &&
+                   u.baseResults.capacity() < 100,
+               "hidden search frees high-water allocations");
+        u.engine60.retireCache();
+        search60(L"@图片", 0);
+        expect(u.galleryOn() && u.results.size() >= 5 && !u.filePending,
+               "wake from idle and immediate indexed query");
+        u.reset();
         u.files60.reset();
         expect(lookup::Term(L"Adobe Photoshop 2025").score(L"photoshp") > 0, "application typo ranking");
         {
