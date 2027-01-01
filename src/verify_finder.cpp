@@ -204,6 +204,32 @@ int wmain(int argc, wchar_t **argv) {
         for (auto &file : fs::directory_iterator(dataDir))
             check(file.path().extension() != L".delta", "scratch lifetime");
         s.replace({});
+        {
+            auto all = make_shared<Page>();
+            for (unsigned i = 0; i < 17981; ++i) {
+                if (!(i % 131))
+                    all->begin(root.wstring() + L"\\folder" + to_wstring(i));
+                auto name = (i % 37 ? L"Alpha" : L"新年海报") + to_wstring(i) + (i % 3 ? L".jpg" : L".mov");
+                all->add(name, i % 41 == 0 ? finder::Folder : i % 3 ? finder::Picture : Video, i * 500, 155000+i%401);
+            }
+            all->seal();
+            auto ref = make_shared<Page>(*all);
+            ref->index.bits = nullptr;
+            for (auto term : {L"xnhb", L"海报", L"xin", L"Alpha14", L"pha9", L"ext:jpg size:>600KB",
+                              L"@视频", L"@图片", L"notfound", L"@文件夹", L"a", L"ha", L"1.mov"}) {
+                Query q(term, 0);
+                auto scanOne = [&](auto page) {
+                    return lookupPages(Pages{{page, {}}}, q, 37, 1, [] { return false; });
+                };
+                auto expected = scanOne(ref), actual = scanOne(all);
+                if (actual.total != expected.total || actual.hits.size() != expected.hits.size())
+                    throw runtime_error("posting totals");
+                for (size_t n = 0; n < actual.hits.size(); n++)
+                    if (actual.hits[n].path != expected.hits[n].path)
+                        throw runtime_error("posting order");
+            }
+            check(true, "bitmap and filter totals and top K identical to linear scan across partial blocks");
+        }
         if (argc > 2 && _wtoi(argv[2]) > 0) {
             int count = _wtoi(argv[2]);
             auto stage = scope.cache.wstring() + L".tmp";

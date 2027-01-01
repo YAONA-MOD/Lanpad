@@ -42,6 +42,7 @@ struct Renderer {
     map<pair<int, int>, Bitmap> walls;
     Bitmap silkCache;
     void trim() {
+        tiles.clear();
         uiFrame.Reset();
         uiDown.Reset();
         uiFrost.Reset();
@@ -131,10 +132,11 @@ struct Renderer {
     UINT width = 0, height = 0;
     float W = 1600, H = 1000, unit = 1;
     HWND window = nullptr;
+    inline static bool forceCPU = false;
     bool software = false;
     float lastOpacity = -1;
     void init(HWND win, UINT w, UINT h, bool fallback = false, HMONITOR mon = nullptr,
-              ID3D11Device *reuse = nullptr) {
+              ID3D11Device *reuse = nullptr, const LensPass::Programs *programs = nullptr) {
         window = win;
         width = w;
         height = h;
@@ -148,13 +150,17 @@ struct Renderer {
             return D3D11CreateDevice(nullptr, type, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                                      D3D11_SDK_VERSION, &gpu, nullptr, nullptr);
         };
-        if (reuse && SUCCEEDED(reuse->GetDeviceRemovedReason()))
+        if (!fallback && reuse && programs && (!forceCPU || programs->software) &&
+            SUCCEEDED(reuse->GetDeviceRemovedReason())) {
             gpu = reuse;
-        else if (fallback || FAILED(create(D3D_DRIVER_TYPE_HARDWARE))) {
+            software = programs->software;
+        } else if (forceCPU || fallback || FAILED(create(D3D_DRIVER_TYPE_HARDWARE))) {
             software = true;
             check(create(D3D_DRIVER_TYPE_WARP));
         }
-        liquid.init(gpu.Get(), W, H, unit);
+        if (software)
+            blurScale = .35f;
+        liquid.init(gpu.Get(), W, H, unit, software, gpu.Get() == reuse ? programs : nullptr);
         ComPtr<IDXGIDevice1> dx;
         check(gpu.As(&dx));
         ComPtr<IDXGIAdapter> adapterInfo;
@@ -211,21 +217,25 @@ struct Renderer {
             check(dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &screen));
         } else
             screen = target(w, h);
-        vector<UINT32> mask(160 * 160);
-        for (int y = 0; y < 160; y++)
-            for (int x = 0; x < 160; x++) {
-                float d = hypotf(max(0.f, abs(x - 79.5f) - 31), max(0.f, abs(y - 79.5f) - 31)) - 21;
-                mask[y * 160 + x] = UINT32(120 * expf(-max(0.f, d) * max(0.f, d) / 146.f)) << 24;
+        // Share immutable coverage pixels between device recreations.
+        static const auto shapes = [] {
+            vector<UINT32> mask(160 * 160);
+            for (int y = 0; y < 160; y++)
+                for (int x = 0; x < 160; x++) {
+                    float d = hypotf(max(0.f, abs(x - 79.5f) - 31), max(0.f, abs(y - 79.5f) - 31)) - 21;
+                    mask[y * 160 + x] = UINT32(120 * expf(-max(0.f, d) * max(0.f, d) / 146.f)) << 24;
+                }
+            vector<UINT32> glassPixels(256 * 256), edge(256 * 256);
+            for (int i = 0; i < 256 * 256; i++) {
+                auto l = glass::lens()[i];
+                glassPixels[i] = glass::folderPixel(i);
+                edge[i] = glass::white.pixel(l.alpha * l.glint);
             }
-        shadow = bitmap(160, 160, mask.data());
-        vector<UINT32> glassPixels(256 * 256), edge(256 * 256);
-        for (int i = 0; i < 256 * 256; i++) {
-            auto l = glass::lens()[i];
-            glassPixels[i] = glass::folderPixel(i);
-            edge[i] = glass::white.pixel(l.alpha * l.glint);
-        }
-        folderGlass = bitmap(256, 256, glassPixels.data());
-        glint = bitmap(256, 256, edge.data());
+            return array<vector<UINT32>, 3>{move(mask), move(glassPixels), move(edge)};
+        }();
+        shadow = bitmap(160, 160, shapes[0].data());
+        folderGlass = bitmap(256, 256, shapes[1].data());
+        glint = bitmap(256, 256, shapes[2].data());
     }
     D2D1_PIXEL_FORMAT fmt() { return PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED); }
     Bitmap target(UINT w, UINT h) {
@@ -373,7 +383,7 @@ struct Renderer {
     bool restoredWall = false;
     RestingWall saveWall() const {
         RestingWall cache;
-        if (!wall || software || activeStyle < 0)
+        if (!wall || activeStyle < 0)
             return cache;
         auto size = wall->GetPixelSize();
         if (uint64_t(size.width) * size.height > 1500000 || FAILED(wall->GetSurface(&cache.surface)))
@@ -624,6 +634,7 @@ struct Renderer {
     map<wstring, unsigned long long> lastDraw;
     ComPtr<IDXGIAdapter3> memoryAdapter;
     ULONGLONG nextBudget=0;
+    int profile = 1;
     size_t iconLimit = 116,capacityLimit=116;
     void budget() {
         auto stamp=GetTickCount64();
@@ -634,7 +645,11 @@ struct Renderer {
             bool pressure=GlobalMemoryStatusEx(&sys)&&sys.dwMemoryLoad>=88;
             if(memoryAdapter&&SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&local))&&local.Budget)
                 pressure|=local.CurrentUsage>local.Budget*9/10;
-            iconLimit=pressure?min(capacityLimit,size_t(60)):capacityLimit;
+            iconLimit = pressure ? min(capacityLimit, size_t(48))
+                                 : profile == 0 ? min(capacityLimit, size_t(64))
+                                 : profile == 1 ? min(capacityLimit, size_t(96)) : capacityLimit;
+            if (pressure)
+                tiles.clear();
         }
         if (icons.size() > iconLimit + 24) {
             vector<pair<unsigned long long, wstring>> order;
@@ -665,6 +680,7 @@ struct Renderer {
         if (!out)
             out = mip(b->second, tiny ? 64 : 128);
     }
+#include "tiles77.inl"
     void icon(const App &a, float x, float y, float size, float alpha,
               const D2D1_MATRIX_4X4_F *projection = nullptr, float dx = 0, float dy = 0) {
         lastDraw[a.name] = drawStamp;
@@ -702,7 +718,7 @@ struct Renderer {
                 }
             }
             auto source = b;
-            if (size * unit <= 116 && b->GetPixelSize().width == 256) {
+            if (size * unit <= (software ? 136 : 116) && b->GetPixelSize().width == 256) {
                 bool smallArt = size * unit <= 60;
                 auto &cached = smallArt ? item.smallArt : item.medium;
                 if (!cached && mipBudget > 0) {
@@ -713,7 +729,7 @@ struct Renderer {
                     source = cached;
             }
             dc->DrawBitmap(source.Get(), &box, clamp1(alpha),
-                           projection ? D2D1_INTERPOLATION_MODE_LINEAR
+                           projection || (software && source.Get() != b.Get()) ? D2D1_INTERPOLATION_MODE_LINEAR
                                       : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
                            nullptr, projection);
         } else if (!a.name.empty()) {

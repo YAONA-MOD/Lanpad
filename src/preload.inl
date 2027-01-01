@@ -10,12 +10,26 @@ void queueIcons() {
     auto cap = grid(false).capacity();
     int pageNo = visible ? current(false) : 0;
     vector<App> batch;
+    auto predictive = canPredict() && historyOn && opt[UsageRank];
+    size_t limit = memoryTight() ? 12 : fileMode == 0 ? 30 : fileMode == 1 ? 52 : 68;
+    set<wstring> pending;
     auto add = [&](const wstring &k) {
         auto &a = cat.apps.at(k);
-        if (!r.icons.contains(a.name) && batch.size() < 52)
+        if (!r.icons.contains(a.name) && batch.size() < limit && pending.insert(a.name).second)
             batch.push_back(a);
     };
-    for (int z = pageNo * cap; z < min(int(visibleRoot.size()), cap * (pageNo + 2)); z++) {
+    for (int z = pageNo * cap; z < min(int(visibleRoot.size()), cap * (pageNo + (fileMode ? 2 : 1))); z++) {
+        if (predictive && z == cap * (pageNo + 1)) {
+            int band = index.timeBand();
+            vector<pair<int, wstring>> scores;
+            for (auto &[id, counts] : index.hours)
+                if (counts[band] && cat.apps.contains(id) && !excluded(id))
+                    scores.emplace_back(counts[band], id);
+            auto n = min(size_t(6), scores.size());
+            partial_sort(scores.begin(), scores.begin() + n, scores.end(), greater<>());
+            for (size_t j = 0; j < n; ++j)
+                add(scores[j].second);
+        }
         auto &k = visibleRoot[z];
         if (cat.groups.contains(k)) {
             auto &v = folderView.at(k);

@@ -208,6 +208,24 @@
     expect(u.hub == 28 && u.section(28) == 7, "search settings");
     u.hubAction(226);
     expect(u.hub == 17, "search settings return");
+    u.setHub(8);
+    u.hubAction(739);
+    expect(u.hub == 29 && u.section(29) == 8, "resource page under system");
+    auto prevMode = u.fileMode;
+    auto forecast = u.anticipate;
+    u.hubAction(734);
+    u.t += .09;
+    auto mid = u.speedChoice.value(u.t);
+    u.hubAction(732);
+    expect(abs(mid - u.speedChoice.value(u.t)) < .001 && !u.canPredict(), "reversible preset and eco");
+    u.hubAction(733);
+    u.hubAction(740);
+    u.hubAction(740);
+    expect(u.anticipate == forecast && u.fileMode == 1, "prediction toggle reverses");
+    shot(L"performance77.png");
+    u.hubAction(732 + prevMode);
+    u.hubAction(226);
+    expect(u.hub == 8, "resource page return");
     u.closeChrome(true);
     u.reset();
 }

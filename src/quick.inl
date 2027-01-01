@@ -40,9 +40,14 @@ Keys suggestions() {
 }
 Motion quickHeight;
 bool resizeAtRest = false;
+// 两栏共用同一块透明画布，输入时仅移动玻璃，不让窗口边缘追赶弹簧。
+static constexpr float quickCanvas = 1184.f;
+unsigned quickMoves = 0;
 void fitQuick(bool finalSize = false) {
     if (quick && !finalSize) {
         float height = spotBox().bottom;
+        if (filePending && !query.empty() && quickHeight.to)
+            height = max(quickHeight.to, height);
         if (reduced || !quickHeight.to)
             quickHeight.set(height);
         else if (height != quickHeight.to)
@@ -55,17 +60,23 @@ void fitQuick(bool finalSize = false) {
     if (!GetMonitorInfoW(activeScreen, &mi))
         return;
     auto b = mi.rcMonitor;
-    bool wide60 = sidePanel() || sideOpen.active(t);
-    int w = int((wide60 ? 1184 : 800) * searchScale * r.unit + .5f),
-        h = int((max(spotBox().bottom, quickHeight.value(t)) +
-                 (quickHeight.active(t) ? abs(quickHeight.from - quickHeight.to) * .1f : 0) + 6) *
-                    searchScale * r.unit +
-                .5f);
+    float scale = searchScale * r.unit;
+    int w = int(quickCanvas * scale + .5f);
+    int h = int((max(quickHeight.to, quickHeight.value(t)) +
+                (quickHeight.active(t) ? abs(quickHeight.from - quickHeight.to) * .1f : 0) + 6) * scale + .5f);
     int y = b.top + int((r.H - 910) * r.unit * .43f);
-    quickOffset = {r.W / 2 - (wide60 ? 592.f : 400.f), 32};
-    // SetWindowPos 同步派发消息，保留当前动画帧的统一时间。
+    int x = b.left + (b.right - b.left - w) / 2;
+    quickOffset = {(r.W - quickCanvas) * .5f, 32};
+    RECT current{};
+    if (GetWindowRect(win, &current) && current.left == x && current.top == y &&
+        current.right - x == w) {
+        // Expand once before drawing. Contract only after the animation has settled.
+        if (current.bottom - y == h || (!finalSize && resizeAtRest && current.bottom - y > h))
+            return;
+    }
+    ++quickMoves;
     auto frameTime = t;
-    SetWindowPos(win, HWND_TOPMOST, b.left + (b.right - b.left - w) / 2, y, w, h, SWP_NOACTIVATE);
+    SetWindowPos(win, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_NOCOPYBITS);
     t = frameTime;
 }
 // Blink only while a search field has keyboard focus. A tick requests a single frame.

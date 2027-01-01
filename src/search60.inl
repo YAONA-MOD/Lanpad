@@ -2,6 +2,8 @@ shared_ptr<finder::Store> files60;
 finder::Service engine60;
 bool diskSearch = true, linkEverything = false, autoVideo = true, filePending = false, galleryMode = true;
 int fileMode = 1;
+bool anticipate = false;
+bool canPredict() const { return anticipate && fileMode && !memoryTight(); }
 uint64_t fileTicket = 0, fileRevision = 0, fileTotal = 0;
 size_t fileLimit = 512;
 Keys baseResults;
@@ -48,6 +50,8 @@ void startFiles() {
     if (!data.empty()) {
         wistringstream in(data.front());
         in >> diskSearch >> fileMode >> linkEverything >> autoVideo;
+        if (!(in >> anticipate))
+            anticipate = false;
         fileMode = clamp(fileMode, 0, 2);
     }
     engine60.start(win);
@@ -74,7 +78,7 @@ void pollFiles() {
             KillTimer(win, 95);
         return;
     }
-    if (ui.settings() && hub == 28)
+    if (ui.settings() && (hub == 28 || hub == 29))
         wakeUntil = max(wakeUntil, t + .03);
     if (actionOpen.to || !files60 || filePending || !searching() || query.empty() || !photoPath.empty() ||
         captured || ui.active())
@@ -340,7 +344,7 @@ void syncPreview() {
     if (miniJob.valid() && miniJob.wait_for(chrono::seconds(0)) == future_status::ready) {
         auto img = miniJob.get();
         // Keep current thumbnails resident while pruning older pages.
-        if (minis.size() >= 16) {
+        if (minis.size() >= (fileMode == 0 || memoryTight() ? 9 : fileMode == 1 ? 16 : 24)) {
             int first = currentSpot() * 8;
             erase_if(minis, [&](auto &kv) {
                 for (int i = first; i < first + 8; ++i)
@@ -362,10 +366,13 @@ void syncPreview() {
         previewPath = path;
         previewStamp = t;
     }
+    // search() may clear previewPath before an asynchronous reply restores the
+    // same target. Reconcile height as well, even without a new spring.
     if (bool(sideOpen.to) != sidePanel() && !(filePending && !e && !query.empty())) {
         animate(sideOpen, sidePanel() ? 1.f : 0.f, .355f, 4);
         fitQuick();
-    }
+    } else if (quick && !filePending && quickHeight.to != spotBox().bottom)
+        fitQuick();
     if (!e) {
         if (win && !test && (miniJob.valid() || mediaJob.valid()))
             SetTimer(win, 96, 80, nullptr);
@@ -376,6 +383,32 @@ void syncPreview() {
         auto k = e->kind == L"文件夹" ? finder::Folder : finder::category(lower(path));
         mediaJob = async(launch::async, load60, path, k, pdfPage, reduced, autoVideo,
                          metadata.contains(results[previewIndex()]) ? files60 : nullptr);
+    }
+    // A single, low-priority thumbnail request may run after the visible page.
+    // Video uses a shell poster only. Never start a neighbouring player.
+    if (!test && !filePending && !miniJob.valid() && !mediaJob.valid() &&
+        t - previewStamp > .18 && canPredict()) {
+        int first = currentSpot() * 8;
+        bool readyPage = true;
+        for (int i = first; i < first + 8; ++i)
+            if (auto item = fileAt(i); item && !minis.contains(item->path))
+                readyPage = false;
+        if (readyPage)
+            for (int i : {first + 8, first - 1, first + 9, first - 2}) {
+                auto item = fileAt(i);
+                if (!item || minis.contains(item->path))
+                    continue;
+                auto type = finder::category(lower(item->path));
+                if (type != finder::Picture && type != finder::Video)
+                    continue;
+                miniJob = async(launch::async, [path = item->path, db = files60] {
+                    if ((db && !db->scope.visible(path)) ||
+                        (GetFileAttributesW(path.c_str()) & library::volumes::skip))
+                        return Thumb{path};
+                    return thumbnail(path, false);
+                });
+                break;
+            }
     }
     if (!test && (mediaData.content.path != path || miniJob.valid())) {
         if (t - previewStamp < .5)
@@ -517,6 +550,12 @@ void paintPhoto(Box b) {
         r.caption(file.parent_path().wstring(), b.left + 27, y + 66, w - 59, 13, .65f * a, 430, 0xffffff, -1);
     }
     auto img = frameReady ? videoArt : photoArt;
+    if (!img && !frameReady && !test) {
+        auto it = minis.find(previewPath);
+        auto kind = finder::category(lower(previewPath));
+        if (it != minis.end() && (kind == finder::Picture || kind == finder::Video))
+            img = it->second;
+    }
     bool photo = img && !player && !content.pages;
     bool crop =
         photo && !big && !solo60() && finder::category(lower(file.filename().wstring())) == finder::Picture;

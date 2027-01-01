@@ -5,6 +5,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <queue>
+#include <bit>
+#include <emmintrin.h>
 #include <shared_mutex>
 #include <propvarutil.h>
 #pragma comment(lib, "propsys.lib")
@@ -358,7 +360,7 @@ struct Group {
     uint64_t pathHash;
 };
 struct Header {
-    uint32_t magic = 0x36464e46, groups = 0, rows = 0, pool = 0;
+    uint32_t magic = 0x37464e46, groups = 0, rows = 0, pool = 0;
 };
 struct Mapping {
     HANDLE file = INVALID_HANDLE_VALUE, map = nullptr;
@@ -391,7 +393,9 @@ struct Mapping {
                                                           DWORD(offset), size));
     }
 };
+#include "postings77.inl"
 struct Page {
+    Postings index;
     vector<Row> rows;
     vector<Group> groups;
     string pool;
@@ -458,6 +462,7 @@ struct Page {
         records = rows.data();
         dirs = groups.data();
         chars = pool.data();
+        index.build(records, chars, nrows);
         summarize();
     }
     string_view parent(unsigned i) const { return {chars + dirs[i].offset, dirs[i].len}; }
@@ -472,6 +477,8 @@ struct Page {
         out.write(chars, h.pool);
         static const char zeros[8]{};
         out.write(zeros, (8 - h.pool % 8) % 8);
+        if (index.bits)
+            out.write((const char *)index.bits, Postings::words(nrows) * 8);
     }
     bool read(shared_ptr<Mapping> file, size_t &pos) {
         if (pos + sizeof(Header) > file->size)
@@ -479,10 +486,11 @@ struct Page {
         Header h{};
         memcpy(&h, file->data + pos, sizeof(h));
         pos += sizeof(h);
-        if (h.magic != 0x36464e46 || h.groups > 1000000 || h.rows > 4000000 || h.pool > 512 * 1024 * 1024)
+        if (h.magic != 0x37464e46 || h.groups > 1000000 || h.rows > 4000000 || h.pool > 512 * 1024 * 1024)
             return false;
         size_t end = pos + h.rows * sizeof(Row) + h.groups * sizeof(Group) + ((h.pool + 7) & ~7u);
-        if (end > file->size)
+        auto length = Postings::words(h.rows) * 8;
+        if (end + length > file->size)
             return false;
         mapped = file;
         nrows = h.rows;
@@ -490,7 +498,8 @@ struct Page {
         records = (const Row *)(file->data + pos);
         dirs = (const Group *)(records + nrows);
         chars = (const char *)(dirs + ndirs);
-        pos = end;
+        index.bits = length ? (const uint64_t *)(file->data + end) : nullptr;
+        pos = end + length;
         unsigned next = 0;
         for (unsigned j = 0; j < ndirs; j++) {
             auto &g = dirs[j];
@@ -579,10 +588,70 @@ template <class Cancel>
 Best scan(const Pages &pages, const Query &q, size_t limit, unsigned first, unsigned step, Cancel cancel) {
     Best best;
     bool literal = q.simple();
+    Postings::Plan plan(q);
     bool filters = q.words.empty() && !q.installers && !q.expensive() && (q.ext.empty() || q.extId);
     for (size_t i = first; i < pages.size(); i += step) {
         auto &s = pages[i];
         auto &p = *s.page;
+        // When a block cannot beat the last ranked result, its exact cardinality
+        // still contributes to the total. Only whole, visible, in-range blocks qualify.
+        if (filters && p.index.bits && !s.hidden && q.drive.empty() && q.scope.empty() &&
+            (!q.extId || (q.type == Ordinary && q.group != 3))) {
+            unsigned j = 0;
+            for (unsigned start = 0; start < p.nrows; start += 128) {
+                if (cancel())
+                    return {};
+                auto end = min(start + 128, p.nrows);
+                auto a = p.index.stats(p.nrows, start / 128);
+                if (a.high < q.low || a.low > q.high || a.last + 134774 < q.from || a.first + 134774 > q.until)
+                    continue;
+                unsigned count = q.extId ? a.extensions[q.extId] : 0;
+                if (!q.extId)
+                    for (unsigned k = Ordinary; k <= Project; ++k)
+                        if (q.accepts(Type(k)))
+                            count += a.kinds[k];
+                if (!count)
+                    continue;
+                if (best.heap.size() == limit && a.last <= best.heap.top().rank && a.low >= q.low &&
+                    a.high <= q.high && a.first + 134774 >= q.from && a.last + 134774 <= q.until) {
+                    best.total += count;
+                    continue;
+                }
+                for (unsigned n = start; n < end; ++n) {
+                    auto &v = p.records[n];
+                    if ((q.extId && v.extId != q.extId) || !q.accepts(Type(v.type)) || v.size < q.low ||
+                        v.size > q.high || v.day + 134774 < q.from || v.day + 134774 > q.until)
+                        continue;
+                    while (j + 1 < p.ndirs && p.dirs[j + 1].start <= n)
+                        ++j;
+                    best.push({v.day, &p, j, &v, (i << 32) + n}, limit);
+                }
+            }
+            continue;
+        }
+        if (plan.n && p.index.bits) {
+            unsigned j = 0;
+            const auto &term = q.words[0];
+            auto visit = [&](unsigned n) {
+                auto &v = p.records[n];
+                if ((v.signature & q.mask) != q.mask)
+                    return;
+                auto key = v.text(p.chars);
+                auto k = key.find(term);
+                if (k == string_view::npos)
+                    return;
+                while (j + 1 < p.ndirs && p.dirs[j + 1].start <= n)
+                    ++j;
+                if (s.hidden && s.hidden->contains(j))
+                    return;
+                auto rank = v.day + (!k ? (key.size() == term.size() ? 300000 : 200000)
+                                      : key[k - 1] == '\t' ? 100000 : 0);
+                best.push({rank, &p, j, &v, (i << 32) + n}, limit);
+            };
+            if (cancel() || !p.index.candidates(plan, p.nrows, visit, cancel))
+                return {};
+            continue;
+        }
         for (unsigned j = 0; j < p.ndirs; j++) {
             if (cancel())
                 return {};
@@ -808,7 +877,7 @@ struct Scope {
         return true;
     }
     uint64_t identity() const {
-        wstring config = L"Lanpad66b";
+        wstring config = L"Lanpad77";
         for (auto &p : omitted)
             config += L"\n" + lower(p);
         for (auto &p : roots) {
@@ -884,14 +953,13 @@ struct Store {
     HWND owner = nullptr;
     atomic<bool> foreground = false;
     static constexpr UINT Settled = WM_APP + 50;
-    WorkBudget budget;
     Pages pages;
     mutex gate;
     atomic<uint64_t> count = 0, revision = 0;
     atomic<bool> building = false, paused = false, degraded = false;
     atomic<unsigned> mftVolumes = 0;
     Scope scope;
-    int mode = 1;
+    atomic<int> mode = 1;
     mutex dirtyMutex;
     condition_variable_any changedEvent;
     void setPaused(bool value) {
@@ -942,7 +1010,9 @@ struct Store {
                 return false;
             fresh.push_back({move(page), {}});
         }
-        if (mode == 2) {
+        MEMORYSTATUSEX available{sizeof(available)};
+        if (mode == 2 && GlobalMemoryStatusEx(&available) && available.dwMemoryLoad < 75 &&
+            file->size < available.ullAvailPhys / 8) {
             WIN32_MEMORY_RANGE_ENTRY range{(void *)file->data, file->size};
             PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
         }
@@ -1044,6 +1114,7 @@ struct Store {
         return true;
     }
     void enumerate(Paths dirs, bool recursive, stop_token token, function<void(shared_ptr<Page>)> publish) {
+        WorkBudget budget;
         auto p = make_shared<Page>();
         auto flush = [&] {
             if (p->groups.empty())
@@ -1195,7 +1266,9 @@ struct Store {
         if (out)
             out.write((char *)&head, sizeof(head));
         StreamCursor cursor;
+        mutex writer;
         auto publish = [&](shared_ptr<Page> p) {
+            lock_guard serial(writer);
             if (out.is_open() && out)
                 p->write(out);
             if (!stream && scope.cache.empty())
@@ -1211,22 +1284,47 @@ struct Store {
                     mapBatch(out, temp, cursor, mode == 0 ? 4u << 20 : 8u << 20);
             }
         };
-        Paths fallback;
+        // Only SSD roots can have a second producer. Both publish immutable pages
+        // through the same writer, and share cancellation, pause and snapshot lifetime.
+        Paths primary, secondary;
         for (auto &dir : scope.roots) {
-            if (stop(token))
-                break;
-            Volume v(dir);
-            Paths list{dir};
-            bool flat = directories(v, dir, list, token);
-            if (flat)
-                ++mftVolumes;
-            if (!flat)
-                fallback.push_back(dir);
+            if (mode && !primary.empty() && secondary.size() < primary.size() &&
+                WorkBudget::seekCost(dir.native()[0]) == 3)
+                secondary.push_back(dir);
             else
-                enumerate(move(list), false, token, publish);
+                primary.push_back(dir);
         }
-        if (!fallback.empty())
-            enumerate(move(fallback), true, token, publish);
+        auto collect = [&](const Paths &roots) {
+            Paths fallback;
+            for (auto &dir : roots) {
+                if (stop(token))
+                    return;
+                Volume v(dir);
+                Paths list{dir};
+                if (directories(v, dir, list, token)) {
+                    ++mftVolumes;
+                    enumerate(move(list), false, token, publish);
+                } else
+                    fallback.push_back(dir);
+            }
+            if (!fallback.empty())
+                enumerate(move(fallback), true, token, publish);
+        };
+        future<void> producer;
+        if (!secondary.empty()) {
+            try {
+                producer = async(launch::async, [&] {
+                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                    SetThreadErrorMode(SEM_FAILCRITICALERRORS, nullptr);
+                    collect(secondary);
+                });
+            } catch (const system_error &) {
+                primary.insert(primary.end(), secondary.begin(), secondary.end());
+            }
+        }
+        collect(primary);
+        if (producer.valid())
+            producer.get();
         out.close();
         if (!stop(token)) {
             if (!out || scope.cache.empty() || !publishCache(temp) || !restore(head)) {
@@ -1485,17 +1583,19 @@ struct Service {
     mutex lock;
     condition_variable_any wake;
     optional<Answer> answer;
-    atomic<uint64_t> request = 0;
+    atomic<uint64_t> request = 0, searches = 0, reused = 0;
+    atomic<double> elapsedMs = 0;
     shared_ptr<Store> store;
     wstring text;
     int group = 0;
     size_t limit = 512;
     bool external = false;
     HWND target = nullptr;
-    bool idleTrim = false;
-    void retireCache() {
+    bool idleTrim = false, purge = false;
+    void retireCache(bool all = false) {
         lock_guard guard(lock);
         idleTrim = true;
+        purge |= all;
         wake.notify_one();
     }
     jthread worker;
@@ -1511,6 +1611,8 @@ struct Service {
                 if (token.stop_requested())
                     break;
                 if (exchange(idleTrim, false)) {
+                    if (exchange(purge, false))
+                        cache = {};
                     while (!cache.items.empty() && (cache.items.size() > 2 || cache.cost > 128 * 1024)) {
                         cache.cost -= cache.items.back().cost;
                         cache.items.pop_back();
@@ -1533,6 +1635,7 @@ struct Service {
                 try {
                     Query q(value, tab);
                     auto started = now();
+                    auto before = cache.repeated + cache.narrowed;
                     if (!q.valid)
                         continue;
                     if (q.duplicates)
@@ -1577,6 +1680,12 @@ struct Service {
                     });
                     result.total -= previousTotal - result.hits.size();
                     result.ms = (now() - started) * 1000;
+                    if (!cancel()) {
+                        ++searches;
+                        if (cache.repeated + cache.narrowed != before)
+                            ++reused;
+                        elapsedMs = result.ms;
+                    }
                 } catch (...) {
                     result = {};
                 }

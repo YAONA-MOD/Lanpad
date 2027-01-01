@@ -1,6 +1,7 @@
 #pragma once
 #include "../build/lens_vs.h"
 #include "../build/lens_ps.h"
+#include "../build/cpu_ps.h"
 // D3D11 与 D2D 共用 GPU 纹理。各个材质的着色在 BeginDraw 前完成，避免来回读屏。
 struct LensPass {
     struct Surface {
@@ -23,15 +24,28 @@ struct LensPass {
     ComPtr<ID3D11Buffer> params;
     ComPtr<ID3D11ShaderResourceView> wall, blur, uiBlur, fineGrid, fineUI;
     float W, H, dpi;
+    // Shader objects stay valid only on the parked device. Never retain the context or UI surfaces.
+    struct Programs {
+        ComPtr<ID3D11VertexShader> vertex;
+        ComPtr<ID3D11PixelShader> pixel;
+        bool software = false;
+    };
+    bool software = false;
     bool started = false;
-    void init(ID3D11Device *d, float w, float h, float unit) {
+    void init(ID3D11Device *d, float w, float h, float unit, bool cpu, const Programs *saved) {
+        software = cpu;
         W = w;
         H = h;
         dpi = unit;
         dev = d;
         dev->GetImmediateContext(&ctx);
-        check(dev->CreateVertexShader(lensVS, sizeof(lensVS), nullptr, &vs));
-        check(dev->CreatePixelShader(lensPS, sizeof(lensPS), nullptr, &ps));
+        if (saved && saved->vertex && saved->pixel) {
+            vs = saved->vertex;
+            ps = saved->pixel;
+        } else {
+            check(dev->CreateVertexShader(lensVS, sizeof(lensVS), nullptr, &vs));
+            check(dev->CreatePixelShader(cpu ? cpuPS : lensPS, cpu ? sizeof(cpuPS) : sizeof(lensPS), nullptr, &ps));
+        }
         D3D11_SAMPLER_DESC sd = {};
         sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -115,6 +129,16 @@ struct LensPass {
                 float ratio = clamp(dpi * .57f, .51f, 1.f);
                 w = int(w * ratio);
                 h = int(h * ratio);
+            }
+            // Keep text, icons and all hit testing at native resolution on WARP.
+            if (software && type == 0 && &s == &settings)
+                w = h = 96;
+            if (software && (type == 1 || type == 3))
+                w = h = clamp(int(96 * dpi), 112, 192);
+            if (software && (type == 2 || type >= 4)) {
+                float scale = min(1.f, sqrtf(410000.f / (w * h)));
+                w = int(w * scale);
+                h = int(h * scale);
             }
             allocate(dc, s, w, h);
         }

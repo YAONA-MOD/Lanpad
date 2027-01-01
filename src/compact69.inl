@@ -5,7 +5,7 @@ static size_t heapBytes(const Pages &segments) {
     for (auto &s : segments)
         if (!s.page->mapped)
             n += s.page->rows.capacity() * sizeof(Row) + s.page->groups.capacity() * sizeof(Group) +
-                 s.page->pool.capacity();
+                 s.page->pool.capacity() + s.page->index.owned.capacity() * 8;
     return n;
 }
 static void appendDir(Page &out, const Page &src, unsigned index) {
@@ -58,7 +58,7 @@ bool spill(Pages &out, stop_token token) const {
             uint64_t pad = 0;
             if (!write(&h, sizeof(h)) || !write(p.records, sizeof(Row) * h.rows) ||
                 !write(p.dirs, sizeof(Group) * h.groups) || !write(p.chars, h.pool) ||
-                !write(&pad, (8 - h.pool % 8) % 8))
+                !write(&pad, (8 - h.pool % 8) % 8) || !write(p.index.bits, Postings::words(h.rows) * 8))
                 return false;
         }
     file->map = CreateFileMappingW(file->file, nullptr, PAGE_READONLY, 0, 0, nullptr);

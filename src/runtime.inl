@@ -66,6 +66,8 @@ static bool deviceError(HRESULT hr) {
 void draw() {
     try {
         drawFrame();
+        if (visible && !test)
+            perf.presented(now());
     } catch (HRESULT e) {
         if (!deviceError(e))
             throw;
@@ -78,6 +80,36 @@ void draw() {
         }
     }
 }
+HANDLE lowMemory77 = nullptr;
+bool pressureHandled77 = false, standby77 = false;
+LensPass::Programs programs;
+double lastWake77 = -1;
+int previousIdle77 = -1;
+// Rebind at most 48 existing icon textures, without a CPU readback. The
+// generation also changes on icon pack, catalog and per-monitor layout changes.
+map<wstring, ComPtr<IDXGISurface>> restingIcons;
+unsigned restingGeneration = 0;
+void forgetDevice() {
+    restingIcons.clear();
+    programs = {};
+    restingWall = {};
+    parked.Reset();
+}
+void expireGraphics() {
+    if (visible || desktopBar || !parked)
+        return;
+    forgetDevice();
+    engine60.retireCache(true);
+    releaseIdlePages();
+}
+void releasePressure77() {
+    pressureHandled77 = true;
+    standby();
+    if (r.dc)
+        deepIdle();
+    forgetDevice();
+    engine60.retireCache(true);
+}
 void idleSoon() {
     if (!win || test)
         return;
@@ -86,18 +118,26 @@ void idleSoon() {
         KillTimer(win, 66);
         return;
     }
-    SetTimer(win, 66, memoryTight() ? 2500 : 15000, nullptr);
+    SetTimer(win, 66, memoryTight() ? 1800 : fileMode == 0 ? 4500 : fileMode == 2 ? 30000 : 11000, nullptr);
 }
 bool memoryTight() const {
     MEMORYSTATUSEX m = {sizeof(m)};
-    return GlobalMemoryStatusEx(&m) && (m.dwMemoryLoad >= 85 || m.ullAvailPhys < (1024ULL << 20));
+    return pressureHandled77 || (GlobalMemoryStatusEx(&m) && (m.dwMemoryLoad >= 85 || m.ullAvailPhys < (1024ULL << 20)));
 }
 Renderer::RestingWall restingWall;
 void restoreBackground() {
     r.theme = theme;
     r.wallpaper(wallStyle(), parked.Get() == r.gpu.Get() ? &restingWall : nullptr);
-    restingWall = {};
-    parked.Reset();
+    if (generation == restingGeneration && parked && parked.Get() == r.gpu.Get() && !quick) {
+        auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, r.fmt());
+        r.iconStyle = iconMode;
+        for (auto &[name, surface] : restingIcons) {
+            Bitmap bitmap;
+            if (SUCCEEDED(r.dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &bitmap)))
+                r.icons.emplace(name, move(bitmap));
+        }
+    }
+    forgetDevice();
 }
 void standby() {
     if (visible || desktopBar || test || !opt[Energy])
@@ -108,11 +148,11 @@ void standby() {
     }
     releaseSearchView();
     index.terms.clear();
-    engine60.retireCache();
+    standby77 = true;
+    engine60.retireCache(memoryTight() || fileMode == 0);
     if (!r.dc) {
         if (memoryTight()) {
-            restingWall = {};
-            parked.Reset();
+            forgetDevice();
         }
         releaseIdlePages();
         return;
@@ -126,7 +166,7 @@ void standby() {
         deepIdle();
         return;
     }
-    SetTimer(win, 67, 45000, nullptr);
+    SetTimer(win, 67, fileMode == 0 ? 11000 : fileMode == 2 ? 90000 : 31000, nullptr);
 }
 ComPtr<ID3D11Device> parked;
 void deepIdle() {
@@ -138,11 +178,23 @@ void deepIdle() {
     }
     generation++;
     sourceArt = {};
-    design.clear();
+    decltype(design)().swap(design);
     iconPreview.Reset();
-    restingWall = {};
-    parked.Reset();
-    if (!r.software && !memoryTight()) {
+    forgetDevice();
+    if (fileMode && !memoryTight()) {
+        programs = {r.liquid.vs, r.liquid.ps, r.software};
+        restingGeneration = generation;
+        if (!r.software && r.iconStyle == iconMode && r.radiusPC == opt[Roundness] && r.theme == theme) {
+            for (auto &[name, art] : r.icons) {
+                if (restingIcons.size() >= 48)
+                    break;
+                ComPtr<IDXGISurface> surface;
+                if (art && art->GetPixelSize().width == 256 && SUCCEEDED(art->GetSurface(&surface)))
+                    restingIcons.emplace(name, move(surface));
+            }
+        }
+        if (win)
+            SetTimer(win, 98, fileMode == 2 ? 480000 : 120000, nullptr);
         parked = r.gpu;
         restingWall = r.saveWall();
     }

@@ -110,6 +110,9 @@ struct Pad {
         auto &batch = job->apps;
         auto add = [&](const wstring &key) {
             auto a = cat.apps.find(key);
+            if (a != cat.apps.end() && cold && parked && generation == restingGeneration &&
+                restingIcons.contains(a->second.name))
+                return;
             if (a != cat.apps.end() && (cold || !r.icons.contains(a->second.name)))
                 batch.push_back(a->second);
         };
@@ -250,9 +253,13 @@ struct Pad {
     int current(bool sub) { return int(pager(sub).to + .5f); }
     float effect(float secs) const { return reduced ? .12f : secs * 100 / opt[Speed]; }
     void animate(Motion &m, float val, float dur, int kind = 0) {
+        // 改弹力时先采样旧曲线，快速回拨仍继承原来的速度。
+        auto prior = m.state(t);
         m.bounce = 1 + (opt[Bounce] - 100) * .0045f;
         m.damping = opt[Damping] * .01f;
         m.go(val, t, effect(dur), reduced ? 2 : mode == 1 && (kind == 0 || kind == 4) ? 1 : kind);
+        m.from = prior.first;
+        m.v0 = reduced ? 0 : prior.second;
         wakeUntil = max(wakeUntil, t + effect(dur) + ((dur == OpenTime || dur == FolderTime) ? .14 : .01));
     }
     void notice(wstring s) {
@@ -538,12 +545,17 @@ struct Pad {
             auto plate = r.liquid.mini.find(k);
             auto face = plate != r.liquid.mini.end() ? plate->second.art.Get() : r.folderGlass.Get();
             dc->DrawBitmap(face, &box, clamp1(alpha),
-                           proj ? D2D1_INTERPOLATION_MODE_LINEAR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                           proj || r.software ? D2D1_INTERPOLATION_MODE_LINEAR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
                            nullptr, proj);
             auto &items = folderView.at(k);
-            for (int j = 0; j < min(4, int(items.size())); j++) {
-                float x = (j % 2 - .5f) * size * .405f, y = iy + (j / 2 - .5f) * size * .405f;
-                r.icon(cat.apps.at(items[j]), x, y, size * .357f, alpha, proj);
+            array<wstring, 4> names{};
+            for (int j = 0; j < min(4, int(items.size())); ++j)
+                names[j] = cat.apps.at(items[j]).name;
+            if (!r.folderTile(k, names, box, alpha, proj)) {
+                for (int j = 0; j < min(4, int(items.size())); j++) {
+                    float x = (j % 2 - .5f) * size * .405f, y = iy + (j / 2 - .5f) * size * .405f;
+                    r.icon(cat.apps.at(items[j]), x, y, size * .357f, alpha, proj);
+                }
             }
         } else
             r.icon(cat.apps.at(k), 0, iy, size, alpha * (1 - .14f * pressed), proj, px * 2.7f, py * 2.7f);
@@ -651,7 +663,9 @@ struct Pad {
         }
         Grid g = grid(sub);
         auto &items = list(sub);
-        float at = pager(sub).value(t);
+        auto [at, velocity] = pager(sub).state(t);
+        // 按同一帧的瞬时速度计算行间惯性，快速反向时保留速度和位置。
+        const float glide = reduced || moving || capturingGrid ? 0.f : tanhf(velocity * .062f);
         if (reduced && reducedSub == sub && pager(sub).active(t)) {
             float mix = clamp1(float((t - pager(sub).start) / pager(sub).duration));
             at = mix < .5f ? reducedPageFrom : pager(sub).to;
@@ -698,11 +712,10 @@ struct Pad {
                 }
                 a *= out(clamp1(v) * 1.65f);
             }
-            if(!reduced && !sub && !moving && page.active(t)){
-                float speed=clamp(page.state(t).second*.052f,-1.f,1.f);
-                float row=(i%cap)/g.cols-(g.rows-1)*.5f;
-                p.x+=speed*min(2.6f,abs(row))*6.f;
-                scale*=1-.021f*abs(speed);
+            if (glide && pager(sub).active(t)) {
+                float row = (i % cap) / g.cols - (g.rows - 1) * .5f;
+                p.x += glide * min(2.6f, abs(row)) * (sub ? 4.f : 7.f);
+                scale *= 1 - .026f * abs(glide);
             }
             float labelAlpha = 1;
             if (sub) {
@@ -957,6 +970,7 @@ struct Pad {
                       0);
     }
 #include "updates.inl"
+#include "performance77.inl"
 #include "runtime.inl"
     void drawFrame() {
         syncPreview();
@@ -970,6 +984,10 @@ struct Pad {
                 r.liquid.swell = max(r.liquid.swell, clamp1(barScale(j)));
         if (arranging && !reduced && !ui.active())
             wakeUntil = max(wakeUntil, t + .04);
+        if (r.profile != fileMode) {
+            r.profile = fileMode;
+            r.nextBudget = 0;
+        }
         ++r.drawStamp;
         r.mipBudget = !win ? 64 : r.refreshHz >= 120 ? 1 : r.refreshHz >= 80 ? 2 : 3;
         r.liquid.tint=float(opt[Tint]);r.liquid.gloss=opt[Gloss]*.01f;
@@ -1924,11 +1942,11 @@ struct Pad {
             return;
         auto b = info.rcMonitor;
         auto firstTiles = startTiles(true);
-        r.init(win, b.right - b.left, b.bottom - b.top, false, activeScreen, parked.Get());
+        r.init(win, b.right - b.left, b.bottom - b.top, false, activeScreen, parked.Get(), &programs);
         double deviceEnd = now();
         restoreBackground();
         if (log)
-            *log << "GPU backdrop reused " << r.restoredWall << endl;
+            *log << "GPU backdrop reused " << r.restoredWall << " icons rebound " << r.icons.size() << endl;
         finishTiles(move(firstTiles));
         t = now();
         if (log)
@@ -1941,7 +1959,11 @@ struct Pad {
         draw();
     }
     void show(bool compact = false) {
+        const auto wakeStarted = now();
+        const int previousState = !r.dc ? (parked ? 2 : 3) : standby77 ? 1 : 0;
+        standby77 = false;
         resetBlink = true;
+        pressureHandled77 = false;
         if (GetForegroundWindow() != win)
             previousFront = GetForegroundWindow();
         leaveBar();
@@ -1971,7 +1993,7 @@ struct Pad {
         if (!r.dc || w != r.width || h != r.height || lastScreen != activeScreen) {
             r = Renderer{};
             auto firstTiles = startTiles(true);
-            r.init(win, w, h, false, activeScreen, parked.Get());
+            r.init(win, w, h, false, activeScreen, parked.Get(), &programs);
             restoreBackground();
             finishTiles(move(firstTiles));
         }
@@ -1999,6 +2021,8 @@ struct Pad {
         }
         draw();
         ShowWindow(win, SW_SHOW);
+        lastWake77 = (now() - wakeStarted) * 1000;
+        previousIdle77 = previousState;
         if (!IsWindowVisible(win))
             ShowWindow(win, SW_SHOW);
         SetForegroundWindow(win);
@@ -2128,6 +2152,16 @@ struct Pad {
                 return MA_NOACTIVATE;
             break;
         case WM_NCHITTEST:
+            if (quick && !desktopBar && !captured && !scaleDrag) {
+                POINT pt = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+                ScreenToClient(win, &pt);
+                float scale = r.unit * searchScale;
+                P p = {pt.x / scale + quickOffset.x, pt.y / scale + quickOffset.y};
+                auto b = outerSpot();
+                b.top = 58;
+                b.bottom = max(324.f, quickHeight.value(t));
+                return inside(b, p) ? HTCLIENT : HTTRANSPARENT;
+            }
             if (desktopBar) {
                 POINT pt = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                 ScreenToClient(win, &pt);
@@ -2246,6 +2280,11 @@ struct Pad {
             receiveFiles();
             return 0;
         case WM_TIMER:
+            if (w == 98) {
+                KillTimer(win, 98);
+                expireGraphics();
+                return 0;
+            }
             if (w == 97) {
                 finishCopy66();
                 return 0;
@@ -3119,7 +3158,7 @@ int run(HINSTANCE instance, wstring args) {
     pad.prefs(false);
     pad.detectScreens();
     pad.index.load();
-    if (args != L"--verify" && args != L"--demo" && args != L"--smoke" && args != L"--profile-gpu" &&
+    if (args != L"--verify" && args != L"--demo" && args != L"--smoke" && args != L"--profile-gpu" && args != L"--profile-cpu" &&
         args != L"--stress") {
         pad.loadShared();
         pad.loadPersonal();
@@ -3199,7 +3238,8 @@ int run(HINSTANCE instance, wstring args) {
     if (args == L"--demo")
         return demo();
     bool soak = args == L"--stress";
-    bool profileGPU = args == L"--profile-gpu" || soak;
+    Renderer::forceCPU = args == L"--profile-cpu";
+    bool profileGPU = args == L"--profile-gpu" || soak || Renderer::forceCPU;
     if (HWND prior = FindWindowW(ClassName, nullptr); prior && !profileGPU) {
         DWORD pid = 0;
         GetWindowThreadProcessId(prior, &pid);
@@ -3233,7 +3273,7 @@ int run(HINSTANCE instance, wstring args) {
     if (profileGPU || args == L"--smoke") {
         auto dir = home.parent_path() / L"checks";
         fs::create_directories(dir);
-        ofstream report(dir / (soak ? L"stress.txt" : profileGPU ? L"profile.txt" : L"window.txt"));
+        ofstream report(dir / (soak ? L"stress.txt" : Renderer::forceCPU ? L"cpu.txt" : profileGPU ? L"profile.txt" : L"window.txt"));
         report << "Registered hotkey " << pad.hotkey << endl;
         report << "Search and organize hotkeys " << pad.bindings[1].registered << " "
                << pad.bindings[2].registered << endl;
@@ -3242,6 +3282,9 @@ int run(HINSTANCE instance, wstring args) {
             report << utf8(m.szDevice) << " " << m.rcMonitor.right - m.rcMonitor.left << "x"
                    << m.rcMonitor.bottom - m.rcMonitor.top << endl;
         pad.r.init(win, 2560, 1600);
+        report << "Render backend " << (pad.r.software ? "WARP" : "GPU") << endl;
+        if (Renderer::forceCPU && !pad.r.software)
+            throw E_FAIL;
         pad.r.wallpaper(pad.style);
         pad.reset();
         pad.t = now();
@@ -3323,6 +3366,7 @@ int run(HINSTANCE instance, wstring args) {
         double start = now();
         pad.reset();
         pad.draw();
+        report << "Folder tiles " << pad.r.tiles.size() << endl;
         report << "Warm frame after hide, incl Present (ms) " << 1000 * (now() - start) << endl;
         pad.mouse = {pad.r.W - 6, pad.r.H - 15};
         pad.context(-1, true);
@@ -3341,7 +3385,7 @@ int run(HINSTANCE instance, wstring args) {
         pad.draw();
         RECT quickRect = {};
         GetClientRect(win, &quickRect);
-        if (quickRect.right != int(800 * pad.r.unit + .5f) || quickRect.bottom >= 1600)
+        if (quickRect.right != int(Pad::quickCanvas * pad.searchScale * pad.r.unit + .5f) || quickRect.bottom >= 1600)
             throw E_FAIL;
         report << "Standalone search on transparent surface " << quickRect.right << " x " << quickRect.bottom
                << " OK" << endl;
@@ -3362,6 +3406,7 @@ int run(HINSTANCE instance, wstring args) {
         if (smallRect.bottom >= quickRect.bottom)
             throw E_FAIL;
         report << "Standalone window shrank to " << smallRect.bottom << " px" << endl;
+#include "quick_check77.inl"
         pad.visible = false;
         pad.test = true;
         pad.quick = false;
@@ -3463,10 +3508,17 @@ int run(HINSTANCE instance, wstring args) {
                 report << "Reopen cycle " << cycle + 1 << " ready (ms) " << (now() - cycleStart) * 1000 << endl;
             }
         }
+        pad.deepIdle();
+        pad.expireGraphics();
+        if (pad.r.dc || pad.parked || pad.programs.vertex || pad.restingWall.surface || !pad.restingIcons.empty())
+            throw E_FAIL;
+        if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&pm, sizeof(pm)))
+            report << "Long idle private commit (MiB) " << pm.PrivateUsage / 1048576. << endl;
         pad.test = true;
         DestroyWindow(win);
         return 0;
     }
+    pad.lowMemory77 = CreateMemoryResourceNotification(LowMemoryResourceNotification);
     pad.desktopCard.load();
     pad.startFiles();
     pad.updatePrefs.load();
@@ -3515,6 +3567,12 @@ int run(HINSTANCE instance, wstring args) {
             pad.draw();
             if (pad.t >= pad.wakeUntil)
                 pad.wakeUntil = 0;
+        } else if (!pad.visible && !pad.desktopBar && pad.lowMemory77 &&
+                   (pad.parked || pad.r.dc) && pad.opt[Pad::Energy] && !pad.pressureHandled77) {
+            // Wake on memory pressure, without a background polling timer.
+            if (MsgWaitForMultipleObjectsEx(1, &pad.lowMemory77, INFINITE, QS_ALLINPUT,
+                                            MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0)
+                pad.releasePressure77();
         } else
             WaitMessage();
     }
@@ -3530,6 +3588,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmd, int) {
     } catch (const exception &e) {
         ofstream(home / L"error.log") << e.what() << endl;
     }
+    if (pad.lowMemory77)
+        CloseHandle(pad.lowMemory77);
     pad.iconPreview.Reset();
     pad.r = Renderer{};
     if(SUCCEEDED(ole66))OleUninitialize();

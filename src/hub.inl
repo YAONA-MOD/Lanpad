@@ -7,6 +7,11 @@ static constexpr UINT tabColors[] = {0x298cff, 0x905cf3, 0xef845a, 0x24a6c9, 0xf
 array<Motion, size(library::sourceNames) + 1> sourceToggle;
 array<Motion, 4> cardToggle;
 void setHub(int id) {
+    if (id == 29) {
+        speedChoice.set(float(fileMode));
+        forecastSwitch.set(float(anticipate));
+        perf.last = perf.cpu = -1;
+    }
     if (id == 14 && hub != 14) {
         beforeTheme = finishData();
         beforeLayout = layoutData();
@@ -63,7 +68,7 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   6.9.0", 112, 640, 165, 13, a * .53f, 450);
+    r.caption(L"Lanpad   7.7.0", 112, 640, 165, 13, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
@@ -72,7 +77,7 @@ void paintSettings() {
         L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",       L"主题与桌面",
         L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",   L"创意工作流",
         L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录", L"应用资料库",
-        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览"};
+        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -381,8 +386,8 @@ void paintSettings() {
         row(233, 163, L"开机启动", starts ? L"已开启" : L"已关闭");
         row(74, 225, L"显示器", !monitorIndex() ? L"跟随鼠标" : L"显示器 " + to_wstring(monitorIndex()));
         parameter(Energy, 287);
-        caption(L"开启后台节能后，长时间收起时会释放绘制资源。", 374);
-        caption(L"切换显示器后，布局和外观会分别保存。", 411);
+        group(354, 76);
+        row(739, 392, L"性能与资源", fileMode == 0 ? L"节能" : fileMode == 1 ? L"均衡" : L"极速");
         group(455, 148);
         row(540, 494, L"软件更新", hasOffer() ? L"有新版本" : L"版本 " + release::label(release::current));
         r.line(264, 530, 751, 530, .8f, a * .14f);
@@ -501,6 +506,8 @@ void paintSettings() {
         row(730,526,L"文件搜索与预览",diskSearch&&sources.drives?L"全盘索引":L"已关闭");
         group(576, 66);
         row(285, 608, L"创意工作流", L"应用与工程");
+    } else if (hub == 29) {
+#include "perf_view77.inl"
     } else if (hub == 28) {
         group(109,122);
         row(731,140,L"本机文件索引",diskSearch?L"开启":L"关闭");
@@ -509,7 +516,7 @@ void paintSettings() {
         if(files60)for(auto &d:files60->scope.roots)disks+=d.root_name().wstring()+L"  ";
         row(471,197,disks.empty()?L"索引状态":disks,wstring(status60)+(files60?L"    "+to_wstring(files60->count.load())+L" 项":L""),false);
         choices(732,fileMode,273,{L"节能",L"均衡",L"极速"});
-        caption(!sources.drives?L"请先在应用来源中开启全盘扫描。":fileMode==2?L"预读索引，最多 8 个查询线程，会增加内存使用。":fileMode==0?L"单线程检索，降低搜索时的 CPU 占用。":L"按需读取本地索引，最多使用 3 个查询线程。",318);
+        caption(!sources.drives?L"请先在应用来源中开启全盘扫描。":fileMode==2?L"内存充足时预读，最多 8 个查询线程，会增加内存使用。":fileMode==0?L"单线程检索，降低搜索时的 CPU 占用。":L"按需读取本地索引，最多使用 5 个查询线程。",318);
         group(351,117);
         row(735,381,L"联动已运行的 Everything",linkEverything?L"开启":L"关闭");
         row(736,437,L"自动静音预览视频",autoVideo?L"开启":L"关闭");
@@ -690,17 +697,37 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
-    if(id>=730&&id<=738){
-        if(id==730){setHub(28);return;}
-        if(id==738){setHub(25);return;}
-        if(id==731)diskSearch=!diskSearch;
-        if(id>=732&&id<=734)fileMode=id-732;
-        if(id==735)linkEverything=!linkEverything;
-        if(id==736)autoVideo=!autoVideo;
-        if(!test){
-            if(!atomicWrite(dataDir/L"finder.cfg",to_wstring(diskSearch)+L" "+to_wstring(fileMode)+L" "+to_wstring(linkEverything)+L" "+to_wstring(autoVideo)))notice(L"设置保存失败");
-            if(id==737&&!files60)notice(L"请先开启全盘扫描及文件索引");
-            else if(id<=734||id==737)restartFiles(id==737);
+    if (id == 739) {
+        setHub(29);
+        return;
+    }
+    if (id == 740) {
+        anticipate = !anticipate;
+        animate(forecastSwitch, float(anticipate), .27f, 4);
+        saveFinder();
+        return;
+    }
+    if (id >= 732 && id <= 734) {
+        speedProfile(id - 732);
+        return;
+    }
+    if (id >= 730 && id <= 738) {
+        if (id == 730 || id == 738) {
+            setHub(id == 730 ? 28 : 25);
+            return;
+        }
+        if (id == 731)
+            diskSearch = !diskSearch;
+        if (id == 735)
+            linkEverything = !linkEverything;
+        if (id == 736)
+            autoVideo = !autoVideo;
+        if (!test) {
+            saveFinder();
+            if (id == 737 && !files60)
+                notice(L"请先开启全盘扫描及文件索引");
+            else if (id == 731 || id == 737)
+                restartFiles(id == 737);
         }
         return;
     }

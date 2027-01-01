@@ -87,8 +87,13 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
         return float4(lerp(float3(.92,.98,1.),env,.23*edge)*a,a);
     }
     // 曲面边缘采样另一侧的背景，中心保持清澈。色散限于最外侧几像素。
+#ifdef SOFT
+    // Approximate only the refraction curve on WARP. Keep the same Fresnel rim.
+    float bend=scene.w*liquid*edge*(.37+.60*edge*edge)*(1.27+.17*nearLight+.18*dot(normal,cursor));
+#else
     float surface=asin(saturate(edge)*.96);
     float bend=scene.w*liquid*tan(surface-asin(sin(surface)/1.48))*(1.27+.17*nearLight+.18*dot(normal,cursor));
+#endif
     float2 ray=normal*(thickness*bend);
     float2 st=(at-ray-p*(.022+.018*nearLight)+cursor*2.4)/scene.xy;
     float3 col=backdrop.SampleLevel(linearClamp,st,0).rgb;
@@ -100,9 +105,11 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     [branch] if(edge>0.02){
         float2 bounce=(at+normal*(5+edge*13)+cursor*float2(14,9))/scene.xy;
         reflection=underlay.SampleLevel(linearClamp,bounce,0).rgb;
+#ifndef SOFT
         float2 delta=normal*(1.36*scene.w*liquid*edge/scene.xy);
         col.r=lerp(col.r,underlay.SampleLevel(linearClamp,st+delta,0).r,.53*edge);
         col.b=lerp(col.b,underlay.SampleLevel(linearClamp,st-delta,0).b,.53*edge);
+#endif
     }
     col=lerp(col,reflection,saturate((.22*fresnel+.12*edge*keyArc)*liquid));
     float lum=dot(col,float3(.22,.70,.08));
@@ -138,7 +145,11 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     float spec=rim*(.115+grazing*.58+.23*keyArc)+inner*(top*.047+.04*pool)+.58*caustic;
     float streak=bell((depth-(2.9+1.25*keyDot))/.97);
     spec+=liquid*(.052*streak*(1-top)+.37*rim*catchLight+.092*sweep*inner);
-    spec+=.24*fresnel+.16*light.z*rim;
+    // 内沿反光随指针掠过曲面，亮度只集中在倒角，正文区不泛白。
+    float glint=bell((depth-(1.75+.85*keyDot))/.68)*saturate(.48+.52*keyDot);
+    float split=bell((u-.63)/.17)*saturate(-keyDot)*(.18+.82*pool);
+    col+=float3(.068,.112,.145)*split*liquid*finish.y*(1-col);
+    spec+=.24*fresnel+.16*light.z*rim+.18*glint*(.32+.68*sweep+.85*catchLight)*liquid;
     float3 pearly=lerp(float3(.95,.986,1.),saturate(reflection*1.55+.34),.32*edge);
     col=lerp(col,pearly,saturate(spec*finish.y*(.65+.30*liquid)));
     // Static screen grain without temporal noise or a noise texture.
