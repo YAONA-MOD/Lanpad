@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <dbt.h>
+#include <shobjidl.h>
+#include <ole2.h>
 #include <imm.h>
 #include <shellapi.h>
 #include <psapi.h>
@@ -22,6 +24,8 @@ double now() {
 }
 constexpr UINT TrayMsg = WM_APP + 2, WakeMsg = WM_APP + 3;
 constexpr wchar_t ClassName[] = L"Lanpad.Native.Launcher.1";
+#include "media.h"
+#include "finder.h"
 #include "motion.h"
 #include "chrome.h"
 struct Grid {
@@ -36,6 +40,7 @@ struct Grid {
 #include "online.h"
 #include "apply.h"
 #include "widget.h"
+#include "removal.h"
 struct Pad {
     DesktopCard desktopCard;
     HWND win = nullptr;
@@ -188,7 +193,7 @@ struct Pad {
     P anchor = {}, mouse = {}, origin = {};
     float dragStart = 0, vx = 0, previousX = 0;
 
-    float cx() const { return r.W / 2; }
+    float cx() const { return r.W / 2 - (quick?192.f*clamp(sideOpen.value(t),0.f,1.026f):0.f); }
     float cy() const { return r.H / 2; }
     bool inFolder() const { return !opened.empty() && folder.to > 0; }
 
@@ -283,7 +288,8 @@ struct Pad {
         arranging = false;
         jiggle.set(0);
         clearThumb();
-        resultGroup = 0;
+        cancelFiles();
+        resultGroup = 0;actionOpen.set(0);pickedFiles66.clear();selectionStart=-1;rename66=false;scaleDrag=false;tabGlass.set(0);photoShow.set(0);
         previousQuery.clear();
         ui = Chrome{};
         recording = -1;
@@ -328,14 +334,25 @@ struct Pad {
         dragKey.clear();
     }
     void search() {
+        rememberRows();pickedFiles66.clear();selectionStart=-1;actionOpen.set(0);rename66=false;
         resetBlink = true;
         photoPath.clear();
-        photoArt.Reset();
+        priorImage.Reset();
+        transitionImage.Reset();
+        releaseMedia();
+        keyboardFile=false;
         if (arranging)
             arrange(false);
         if (query != previousQuery) {
+            bool mediaShortcut = previousQuery.starts_with(L"@图片") || previousQuery.starts_with(L"@视频") ||
+                                 previousQuery.starts_with(L"@音频");
             previousQuery = query;
-            resultGroup = 0;
+            if (query == L"@图片" || query.starts_with(L"@图片 ")) resultGroup = 5;
+            else if (query == L"@视频" || query.starts_with(L"@视频 ")) resultGroup = 6;
+            else if (query == L"@音频" || query.starts_with(L"@音频 ")) resultGroup = 7;
+            else if (query.empty() || resultGroup < 5 || mediaShortcut ||
+                     query.front() == L'@' || query.front() == L'>' || query.front() == L'#')
+                resultGroup = 0;
         }
         previewPath.clear();
         over = -1;
@@ -346,6 +363,8 @@ struct Pad {
         cursorY.set(0);
         marks.clear();
         results = matches();
+        if (results.empty() && !filePending && sideOpen.to) animate(sideOpen, 0, .28f, 4);
+        if(tabGlass.to!=resultGroup)animate(tabGlass,float(resultGroup),.36f,4);
         page.set(0);
         fitQuick();
         selected = (searching() && !results.empty()) ? 0 : -1;
@@ -779,7 +798,7 @@ struct Pad {
             if (dockVisible())
                 lens.draw(dc, lens.dock, dockBox(), 30, pointed, 0, 10, 1);
             if (!query.empty())
-                lens.draw(dc, lens.spot, spotBox(), 29, pointed, 0, 8, 1);
+                lens.draw(dc, lens.spot, outerSpot(), 29, pointed, 0, 8, 1);
             auto g = grid(false);
             float offset = page.value(t);
             for (auto &[k, group] : cat.groups) {
@@ -802,6 +821,8 @@ struct Pad {
             auto p = g.pos(cx(), over);
             lens.draw(dc, lens.sheen, centered(p.x, p.y - 11, g.size, g.size), g.size * .22f, pointed, 1, 3);
         }
+        if(actionOpen.to||actionOpen.active(t))
+            lens.draw(dc,lens.fileLens,actionsBox(),22,pointed,.4f,7,1);
         lens.finish();
         if (!opened.empty()) {
             if (!r.blurReady) {
@@ -918,6 +939,7 @@ struct Pad {
 #include "updates.inl"
 #include "runtime.inl"
     void drawFrame() {
+        syncPreview();
         syncCaret();
         if (!dockVisible() || ui.active())
             dismissPeek();
@@ -981,6 +1003,12 @@ struct Pad {
     }
 
     int hit(P p) {
+        if(solo60()||!photoPath.empty())return -1;
+        if(!inFolder()&&searching()&&galleryOn()){
+            int start=currentSpot()*8;
+            for(int i=0;i<8&&start+i<int(results.size());i++)if(inside(tileBox(i),p))return start+i;
+            return -1;
+        }
         bool sub = inFolder();
         Grid g = grid(sub);
         auto &items = list(sub);
@@ -1001,6 +1029,7 @@ struct Pad {
         if (i < 0 || i >= int(items.size()))
             return;
         auto k = items[i];
+        if(metadata.contains(k)&&files60&&!files60->scope.visible(metadata.at(k).path)){notice(L"文件已移动或不可用");sendFiles();return;}
         if (index.extra.contains(k)) {
             launchExtra(index.extra.at(k));
             return;
@@ -1070,7 +1099,27 @@ struct Pad {
             hide();
     }
     void key(UINT vk) {
+        if(actionOpen.to){
+            if(vk==VK_ESCAPE)closeFileMenu();
+            if(rename66&&vk==VK_RETURN)fileAction(5);
+            if(rename66&&vk=='A'&&GetKeyState(VK_CONTROL)<0)renameAll=true;
+            return;
+        }
+        if(!ui.active()&&searching()&&!inFolder()&&photoPath.empty()){
+            if(!pickedFiles66.empty()&&vk==VK_ESCAPE){pickedFiles66.clear();return;}
+            if(GetKeyState(VK_CONTROL)<0&&GetKeyState(VK_SHIFT)<0&&vk=='P'){pinQuery();return;}
+            int i=previewIndex();
+            if(fileAt(i)){
+                if(vk==VK_APPS||vk==VK_F2){openFileMenu(i,{cx(),spotBox().top+103});if(vk==VK_F2)fileAction(5);return;}
+                if(GetKeyState(VK_CONTROL)<0&&(vk=='D'||vk=='C'&&rangeText().first==rangeText().second)){
+                    fileMenuIndex=i;fileAction(vk=='D'?4:GetKeyState(VK_SHIFT)<0?1:0);return;
+                }
+            }
+        }
         if (!ui.active() && searching() && !inFolder()) {
+            if(vk==VK_SPACE&&composition.empty()&&GetKeyState(VK_SHIFT)>=0&&(!photoPath.empty()||((keyboardFile||galleryOn()||over>=0)&&fileAt(previewIndex())))){
+                skipSpace=true;togglePhoto();return;
+            }
             if (vk == VK_F3) {
                 togglePhoto();
                 return;
@@ -1078,6 +1127,8 @@ struct Pad {
             if (!photoPath.empty()) {
                 if (vk == VK_ESCAPE)
                     togglePhoto();
+                else if(vk==VK_LEFT||vk==VK_RIGHT)movePhoto(vk==VK_LEFT?-1:1);
+                else if(vk==VK_UP||vk==VK_DOWN)previewWheel(vk==VK_UP?120:-120);
                 else if (vk == VK_RETURN)
                     activate(selected);
                 return;
@@ -1092,9 +1143,12 @@ struct Pad {
             chromeKey(vk);
             return;
         }
+        if(galleryOn()&&keyboardFile&&(vk==VK_LEFT||vk==VK_RIGHT)&&GetKeyState(VK_SHIFT)>=0&&GetKeyState(VK_CONTROL)>=0){
+            auto i=clamp(selected+(vk==VK_LEFT?-1:1),0,max(0,int(results.size())-1));if(i/8!=currentSpot())gotoPage(i/8);selected=i;over=-1;return;
+        }
         if(editSearch(vk,GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0))return;
         if (vk == VK_TAB && searching() && !query.empty() && !inFolder()) {
-            changeGroup((resultGroup + (GetKeyState(VK_SHIFT) < 0 ? 4 : 1)) % 5);
+            changeGroup((resultGroup + (GetKeyState(VK_SHIFT) < 0 ? 7 : 1)) % 8);
             return;
         }
         if (quick && vk == VK_ESCAPE) {
@@ -1199,6 +1253,10 @@ struct Pad {
         }
         if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN || vk == VK_TAB) {
             int step = vk == VK_LEFT ? -1 : vk == VK_UP ? -g.cols : vk == VK_DOWN ? g.cols : 1;
+            if(!sub&&searching()){
+                over=-1;keyboardFile=true;
+                if(galleryOn()&&(vk==VK_DOWN||vk==VK_UP))step=vk==VK_UP?-4:4;
+            }
             int next = selected < 0 ? current(sub) * g.capacity() : clamp(selected + step, 0, n - 1);
             if (next / g.capacity() != current(sub))
                 gotoPage(next / g.capacity());
@@ -1248,6 +1306,8 @@ struct Pad {
             SetTimer(win, 17, 85, nullptr);
     }
     void wheel(int d, bool horizontal = false) {
+        if(actionOpen.to)return;
+        if(!ui.active()&&(!photoPath.empty()||!previewPath.empty()&&inside(mediaBox(),mouse))){previewWheel(d);return;}
         if (!photoPath.empty())
             return;
         if (desktopBar)
@@ -1283,6 +1343,17 @@ struct Pad {
         }
     }
     void pointerDown(P p) {
+        if(actionOpen.to){fileMenuDown=fileMenuHit(p);if(!inside(actionsBox(),p))closeFileMenu();return;}
+        if(!ui.active()&&searching()&&!inFolder()&&photoPath.empty()){
+            auto box=outerSpot();
+            if(quick&&abs(p.x-box.right+15)<15&&abs(p.y-box.bottom+15)<15&&win&&!test){
+                scaleDrag=true;GetCursorPos(&scaleOrigin);dragScale=searchScale;SetCapture(win);return;
+            }
+            if(GetKeyState(VK_CONTROL)<0||GetKeyState(VK_SHIFT)<0){
+                int i=hit(p);if(fileAt(i)){choose66(i,GetKeyState(VK_SHIFT)<0);return;}
+            }
+        }
+        if(mediaClick(p))return;
         if (!photoPath.empty()) {
             togglePhoto();
             return;
@@ -1400,6 +1471,14 @@ struct Pad {
             SetCapture(win);
     }
     void pointerMove(P p) {
+        if(scaleDrag){
+            POINT pt{};GetCursorPos(&pt);
+            searchScale=clamp(dragScale+float(pt.x-scaleOrigin.x+pt.y-scaleOrigin.y)/(1000*r.unit),.82f,1.09f);
+            fitQuick();wakeUntil=max(wakeUntil,t+.04);return;
+        }
+        if(actionOpen.to){mouse=p;lightTarget(p);wakeUntil=max(wakeUntil,t+.04);return;}
+        if(!ui.active()&&searching()&&!inFolder()&&!captured)mediaHover66(p);
+        if(mediaDrag){pan60={p.x-grab60.x,p.y-grab60.y};wakeUntil=max(wakeUntil,t+.04);return;}
         if(selectingText){pickCaret(p,true);return;}
         if (!photoPath.empty())
             return;
@@ -1463,6 +1542,9 @@ struct Pad {
         auto g = grid(sub);
         float dx = p.x - anchor.x, dy = p.y - anchor.y;
         if (captured) {
+            if(!sub&&searching()&&fileAt(down)&&!finger&&hypotf(dx,dy)>max(7.f,float(opt[Threshold]))){
+                dragFiles66(down);return;
+            }
             if (!moving && !swiping && hypotf(dx, dy) > opt[Threshold]) {
                 moving = down >= 0 && !searching() &&
                          (arranging || abs(dy) > abs(dx) * .66f || GetKeyState(VK_SHIFT) < 0 ||
@@ -1536,6 +1618,7 @@ struct Pad {
         }
     }
     void cancelPointer(bool returnHome = true) {
+        mediaDrag=false;
         selectingText=false;
         if (win)
             KillTimer(win, 72);
@@ -1575,6 +1658,15 @@ struct Pad {
             ReleaseCapture();
     }
     void pointerUp(P p) {
+        if(scaleDrag){scaleDrag=false;ReleaseCapture();saveSearchView();return;}
+        if(actionOpen.to){
+            auto j=exchange(fileMenuDown,-1);
+            if(j>=0&&j==fileMenuHit(p)){
+                if(rename66){if(j==1)fileAction(5);else closeFileMenu();}
+                else if(!(actionPaths(fileMenuIndex).size()>1&&(j==2||j==3||j==5)))fileAction(j);
+            }return;
+        }
+        if(mediaDrag){mediaDrag=false;if(win)ReleaseCapture();return;}
         if(selectingText){selectingText=false;if(win&&GetCapture()==win)ReleaseCapture();return;}
         if (peekPressed >= 0) {
             auto action = peekPressed;
@@ -1708,6 +1800,13 @@ struct Pad {
         if (arranging) {
             if (start < 0)
                 arrange(false);
+            return;
+        }
+        if(start>=0&&h==start&&!sub&&galleryOn()&&fileAt(h)){
+            auto path=fileAt(h)->path;
+            bool twice=path==lastClicked66 && t-clickStamp66<=GetDoubleClickTime()*.001;
+            selected=h;lastClicked66=path;clickStamp66=t;
+            if(twice){lastClicked66.clear();togglePhoto();}
             return;
         }
         if (start >= 0 && h == start)
@@ -1882,10 +1981,13 @@ struct Pad {
         SetFocus(win);
         if (!compact)
             displayOffer();
+        if(!compact && !ui.active() && resumeRemoval)
+            presentRemoval({cx(),cy()});
         if (!hotkey)
             notice(combination(0) + L" 已被占用，可从托盘打开");
     }
     void hide() {
+        if(mediaData.player)mediaData.player->stop();
         dismissPeek();
         if (arranging)
             arrange(false);
@@ -1925,8 +2027,8 @@ struct Pad {
         if (!im)
             return;
         COMPOSITIONFORM form = {CFS_POINT,
-                                {LONG((cx() - quickOffset.x) * r.unit),
-                                 LONG(((ui.kind == Pop::Name ? cy() + 15 : 100) - quickOffset.y) * r.unit)}};
+                                {LONG((cx() - quickOffset.x) * r.unit*(quick?searchScale:1.f)),
+                                 LONG(((rename66?actionsBox().top+65:ui.kind == Pop::Name ? cy() + 15 : 100) - quickOffset.y) * r.unit*(quick?searchScale:1.f))}};
         ImmSetCompositionWindow(im, &form);
         if (flags & GCS_COMPSTR) {
             LONG n = ImmGetCompositionStringW(im, GCS_COMPSTR, nullptr, 0);
@@ -1947,8 +2049,8 @@ struct Pad {
             return 0;
         }
         auto point = [&]() {
-            return P{GET_X_LPARAM(l) / r.unit + ui.offset.x + quickOffset.x,
-                     GET_Y_LPARAM(l) / r.unit + ui.offset.y + quickOffset.y};
+            return P{GET_X_LPARAM(l) / (r.unit*(quick?searchScale:1.f)) + ui.offset.x + quickOffset.x,
+                     GET_Y_LPARAM(l) / (r.unit*(quick?searchScale:1.f)) + ui.offset.y + quickOffset.y};
         };
         switch (msg) {
         case glass::Done:
@@ -1976,6 +2078,9 @@ struct Pad {
             wakeUntil = max(wakeUntil, t + .1);
             return 0;
         case WM_DESTROY:
+            if(files60)files60->builder.request_stop();
+            clearThumb();
+            if(removeProgress)removeProgress->cancel=true;
             desktopCard.close();
             download.cancel = true;
             stopDrives();
@@ -2103,10 +2208,16 @@ struct Pad {
                 reinterpret_cast<DEV_BROADCAST_HDR *>(l)->dbch_devicetype == DBT_DEVTYP_VOLUME)
                 SetTimer(win, 85, 2000, nullptr);
             return DefWindowProcW(win, msg, w, l);
+        case finder::Changed:
+            receiveFiles();return 0;
         case WM_TIMER:
+            if(w==97){finishCopy66();return 0;}
+            if(w==95){pollFiles();return 0;}
+            if(w==96){KillTimer(win,96);if(visible)wakeUntil=max(wakeUntil,t+.012);return 0;}
+            if(w==removalTimer){pollRemoval();return 0;}
             if(w==91){collectChanges();return 0;}
             if (w == 85) {
-                watch.reset();firstWalk=false;
+                watch.reset();firstWalk=false;restartFiles();
                 KillTimer(win, 85);
                 driveRequested = sources.drives;
                 if (scanning.valid())
@@ -2246,8 +2357,8 @@ struct Pad {
                 return DefWindowProcW(win, msg, w, l);
             POINT screen = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
             ScreenToClient(win, &screen);
-            P local = {screen.x / r.unit + ui.offset.x + quickOffset.x,
-                       screen.y / r.unit + ui.offset.y + quickOffset.y};
+            P local = {screen.x / (r.unit*(quick?searchScale:1.f)) + ui.offset.x + quickOffset.x,
+                       screen.y / (r.unit*(quick?searchScale:1.f)) + ui.offset.y + quickOffset.y};
             if (msg == WM_POINTERDOWN && !finger) {
                 finger = id;
                 pointerDown(local);
@@ -2281,11 +2392,25 @@ struct Pad {
             pointerUp(point());
             break;
         case WM_CAPTURECHANGED:
+            scaleDrag=mediaDrag=false;
             selectingText=false;
             ui.pressed = 0;
             if (barMoving || captured || !dockDown.empty() || scrubbingPages)
                 cancelPointer();
             break;
+        case WM_SETCURSOR:
+            if (quick && !actionOpen.to && photoPath.empty() && LOWORD(l) == HTCLIENT) {
+                POINT pos{};
+                GetCursorPos(&pos);
+                ScreenToClient(win, &pos);
+                auto box = outerSpot();
+                if (scaleDrag || (abs(pos.x/(r.unit*searchScale)+quickOffset.x-box.right+15)<15 &&
+                                  abs(pos.y/(r.unit*searchScale)+quickOffset.y-box.bottom+15)<15)) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZENWSE));
+                    return TRUE;
+                }
+            }
+            return DefWindowProcW(win, msg, w, l);
         case WM_RBUTTONUP:
             if (desktopBar) {
                 show();
@@ -2294,6 +2419,11 @@ struct Pad {
                 return 0;
             }
             mouse = point();
+            if(!ui.active()&&searching()&&!inFolder()){
+                int at=(!photoPath.empty()||(!previewPath.empty()&&inside(mediaBox(),mouse)))?previewIndex():hit(mouse);
+                if(fileAt(at)){openFileMenu(at,mouse);return 0;}
+                if(actionOpen.to){closeFileMenu();return 0;}
+            }
             if (quick) {
                 int i = hit(mouse);
                 if (i >= 0) {
@@ -2328,10 +2458,26 @@ struct Pad {
             }
             return DefWindowProcW(win, msg, w, l);
         case WM_KEYDOWN:
+            if(ui.removing() && (l & (1L << 30)) && (w==VK_RETURN || w==VK_SPACE))
+                return 0;
             if (composition.empty())
                 key(UINT(w));
             break;
         case WM_CHAR:
+            if(actionOpen.to){
+                if(rename66&&(w==8||w>=32)){
+                    if(renameAll)renameValue.clear();renameAll=false;
+                    if(w==8){
+                        if(!renameValue.empty()){
+                            bool low=IS_LOW_SURROGATE(renameValue.back());renameValue.pop_back();
+                            if(low&&!renameValue.empty())renameValue.pop_back();
+                        }
+                    }else if(renameValue.size()<255)renameValue+=wchar_t(w);
+                    wakeUntil=max(wakeUntil,t+.05);
+                }return 0;
+            }
+            if(exchange(skipSpace,false)&&w==32)return 0;
+            if(!photoPath.empty())return 0;
             if (!captured && (w == 8 || w >= 32))
                 type(wchar_t(w));
             break;
@@ -2860,6 +3006,8 @@ int verify() {
 #include "verify43.inl"
 #include "verify44.inl"
 #include "verify53.inl"
+#include "verify54.inl"
+#include "verify60.inl"
     auto original = dataDir;
     dataDir = outDir / L"roundtrip";
     fs::create_directories(dataDir);
@@ -3253,6 +3401,7 @@ int run(HINSTANCE instance, wstring args) {
         return 0;
     }
     pad.desktopCard.load();
+    pad.startFiles();
     pad.updatePrefs.load();
     pad.updateToggle.set(float(pad.updatePrefs.enabled));
     pad.scanAsync(false);
@@ -3285,6 +3434,7 @@ int run(HINSTANCE instance, wstring args) {
             pad.quick = false;
             pad.quickOffset = {};
             pad.closeChrome(true);
+            pad.clearThumb();pad.cancelFiles();
             pad.r.trim();
             pad.idleSoon();
             pad.scheduleBar();
@@ -3301,7 +3451,7 @@ int run(HINSTANCE instance, wstring args) {
 }
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmd, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    auto ole66=OleInitialize(nullptr);
     int result = 1;
     try {
         result = run(instance, cmd);
@@ -3312,6 +3462,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmd, int) {
     }
     pad.iconPreview.Reset();
     pad.r = Renderer{};
-    CoUninitialize();
+    if(SUCCEEDED(ole66))OleUninitialize();
     return result;
 }

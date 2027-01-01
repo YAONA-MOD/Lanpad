@@ -76,7 +76,7 @@ function draw(scroll = 0){
       }else{
         art.className='art logo';
         label.textContent='岚启动台';
-        tile.setAttribute('aria-label','观看岚启动台演示');
+        tile.setAttribute('aria-label','观看岚启动台宣传片');
         tile.onclick=()=>openMedia(true);
       }
       tile.append(art,label);
@@ -160,16 +160,53 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){navigation(false);hidePalette()}});
 const dialog=$('dialog'), video=$('video'), still=$('dialog img');
-function openMedia(movie){
-  video.hidden=!movie; still.hidden=movie;
+const player=$('.player'), quality=$('#quality'), chapter=$('#chapter'), filmError=$('.film-error');
+const cuts=all('.chapters button');
+const lightStream=small.matches || navigator.connection?.saveData || ['slow-2g','2g','3g'].includes(navigator.connection?.effectiveType);
+quality.value=lightStream?'720':'1080';
+cuts.forEach(btn=>{
+  chapter.add(new Option(btn.querySelector('span:last-of-type').textContent,btn.dataset.start));
+});
+function selectCut(time){
+  chapter.selectedIndex=cuts.filter(btn=>Number(btn.dataset.start)<=time).length;
+}
+function startFilm(time,play=true){
+  const url='https://lanpad.yhclai.cn/media/lanpad-2027-'+quality.value+'.mp4';
+  filmError.hidden=true;
+  $('.film-error a').href=url;
+  video.poster=$('.poster img').src;
+  video.src=url;
+  video.preload='auto';
+  video.currentTime=time;
+  selectCut(time);
+  if(play)video.play().catch(()=>{ /* Native controls remain available if playback needs a tap. */ });
+}
+video.ontimeupdate=()=>selectCut(video.currentTime);
+video.onerror=()=>{if(video.hasAttribute('src'))filmError.hidden=false};
+chapter.onchange=()=>{
+  video.currentTime=Number(chapter.value);
+  video.play().catch(()=>{});
+};
+quality.onchange=()=>startFilm(video.currentTime,!video.paused || !!video.error);
+function openMedia(movie,time=0){
+  player.hidden=!movie; still.hidden=movie;
   if(!movie){still.src=$('#featureImage').src;still.alt=$('#featureImage').alt}
   dialog.showModal();
-  if(movie)video.play().catch(()=>{});
+  if(movie)startFilm(time);
 }
-$('.watch').onclick=()=>openMedia(true);
+all('[data-start]').forEach(btn=>btn.onclick=e=>{
+  e.preventDefault();
+  openMedia(true,Number(btn.dataset.start));
+});
 $('.close').onclick=()=>dialog.close();
 dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
-dialog.onclose=()=>{video.pause();if(video.readyState)video.currentTime=0};
+dialog.onclose=()=>{
+  if(!video.hasAttribute('src'))return;
+  video.pause();
+  video.removeAttribute('src');
+  video.preload='none';
+  video.load();
+};
 $('.shot').onclick=()=>openMedia(false);
 const picks=all('.picks button');
 picks.forEach(btn=>btn.onclick=()=>{

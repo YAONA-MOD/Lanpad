@@ -217,7 +217,7 @@ void appendDriveApps(vector<library::DriveScan::Candidate> &batch) {
     }
     if (!changed)
         return;
-    if (searching() && !query.empty()) {
+    if (searching() && !query.empty() && photoPath.empty() && metadata.empty()) {
         auto saved = selected >= 0 && selected < int(results.size()) ? results[selected] : L"";
         results = matches();
         auto hit = find(results.begin(), results.end(), saved);

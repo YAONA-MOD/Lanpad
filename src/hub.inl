@@ -63,7 +63,7 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   5.3.0", 112, 640, 165, 13, a * .53f, 450);
+    r.caption(L"Lanpad   6.6.0", 112, 640, 165, 13, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
@@ -72,7 +72,7 @@ void paintSettings() {
         L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",       L"主题与桌面",
         L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",   L"创意工作流",
         L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录", L"应用资料库",
-        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩"};
+        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -497,10 +497,26 @@ void paintSettings() {
         group(316, 161);
         parameter(Content, 354);
         parameter(UsageRank, 416);
-        caption(L"正文只读所选项目目录中的 TXT、MD，输入 @正文 关键词。", 507);
-        caption(L"分时排序按本机使用记录调整应用顺序，仅作用于搜索结果。", 542);
+        group(491,70);
+        row(730,526,L"文件搜索与预览",diskSearch&&sources.drives?L"全盘索引":L"已关闭");
         group(576, 66);
         row(285, 608, L"创意工作流", L"应用与工程");
+    } else if (hub == 28) {
+        group(109,122);
+        row(731,140,L"本机文件索引",diskSearch?L"开启":L"关闭");
+        auto status60=!sources.drives?L"全盘扫描已关闭":!files60?L"已关闭":pausedWalk?L"已暂停":files60->building?L"建立中":files60->degraded?L"定期核对":L"增量监测";
+        wstring disks;
+        if(files60)for(auto &d:files60->scope.roots)disks+=d.root_name().wstring()+L"  ";
+        row(471,197,disks.empty()?L"索引状态":disks,wstring(status60)+(files60?L"    "+to_wstring(files60->count.load())+L" 项":L""),false);
+        choices(732,fileMode,273,{L"节能",L"均衡",L"极速"});
+        caption(!sources.drives?L"请先在应用来源中开启全盘扫描。":fileMode==2?L"预读索引，最多 8 个查询线程，会增加内存使用。":fileMode==0?L"单线程检索，降低搜索时的 CPU 占用。":L"按需读取本地索引，最多使用 3 个查询线程。",318);
+        group(351,117);
+        row(735,381,L"联动已运行的 Everything",linkEverything?L"开启":L"关闭");
+        row(736,437,L"自动静音预览视频",autoVideo?L"开启":L"关闭");
+        caption(L"联动仅向本机 Everything 发送普通文件名查询。",500);
+        caption(L"试试  昨天下载的图片  ·  最近7天 视频  ·  ext:pdf",534);
+        button(737,374,603,253,L"重新建立索引");
+        button(738,642,603,253,L"排除目录");
     } else if (hub == 19) {
         choices(520, flowSlot, 134, {L"工作流 1", L"工作流 2", L"工作流 3"});
         caption(candidateApp.empty() ? L"右键应用可加入此处。搜索 >工作流 1 可一次打开整组。"
@@ -674,6 +690,20 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
+    if(id>=730&&id<=738){
+        if(id==730){setHub(28);return;}
+        if(id==738){setHub(25);return;}
+        if(id==731)diskSearch=!diskSearch;
+        if(id>=732&&id<=734)fileMode=id-732;
+        if(id==735)linkEverything=!linkEverything;
+        if(id==736)autoVideo=!autoVideo;
+        if(!test){
+            if(!atomicWrite(dataDir/L"finder.cfg",to_wstring(diskSearch)+L" "+to_wstring(fileMode)+L" "+to_wstring(linkEverything)+L" "+to_wstring(autoVideo)))notice(L"设置保存失败");
+            if(id==737&&!files60)notice(L"请先开启全盘扫描及文件索引");
+            else if(id<=734||id==737)restartFiles(id==737);
+        }
+        return;
+    }
     if (id == 667) {
         if (!test)
             ShellExecuteW(win, L"open", L"https://open-meteo.com/en/terms", nullptr, nullptr, SW_SHOWNORMAL);
@@ -923,7 +953,7 @@ void hubAction(int id) {
         notice(L"已恢复初始外观、布局参数和交互偏好");
         break;
     case 226:
-        setHub(hub == 23 || hub == 25 ? 21 : section(hub));
+        setHub(hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
         break;
     case 221:
         setHub(10);

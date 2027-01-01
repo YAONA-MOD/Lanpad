@@ -13,8 +13,8 @@
   <title>岚 · 启动台 — Lanpad for Windows</title>
   <link rel="icon" href="./assets/lan.ico?v=431">
   <link rel="preload" href="./assets/lan.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=530a">
-  <script src="./site.js?v=530a" defer></script>
+  <link rel="stylesheet" href="./style.css?v=film27">
+  <script src="./site.js?v=film27" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -36,20 +36,20 @@
   <div class="scenery" aria-hidden="true"></div>
   <header>
     <a class="brand" href="#top"><img width="36" height="36" alt="" src="./assets/lan.svg">Lanpad</a>
-    <nav id="nav"><a href="#features">功能亮点</a><a href="#install">安装指南</a><a href="#faq">常见问题</a></nav>
+    <nav id="nav"><a href="#film">宣传片</a><a href="#features">功能亮点</a><a href="#install">安装指南</a><a href="#faq">常见问题</a></nav>
     <div class="right"><a class="git" href="https://github.com/YAONA-MOD/Lanpad" target="_blank" rel="noopener"><svg><use href="#github"/></svg>GitHub <svg class="external"><use href="#external"/></svg></a>
     <button id="menu" aria-label="导航菜单" aria-expanded="false" aria-controls="nav"><svg><path d="M3 8h18M3 16h18"/></svg></button></div>
   </header>
   <div class="hero section">
   <div class="intro">
-    <a class="version" href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener"><i></i><span data-version>v5.3.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
+    <a class="version" href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener"><i></i><span data-version>v6.6.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
     <h1>岚<span>·</span>启动台</h1>
-    <p>轻巧的 Windows 原生启动台。<br>一键搜索应用和文件，随手切换窗口。</p>
+    <p>轻巧的 Windows 原生启动台。<br>输入几个字母，找到应用、文件和文件夹。</p>
     <div class="actions">
       <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载 Windows 版</a>
-      <button class="watch pill"><svg><use href="#play"/></svg>观看演示</button>
+      <button class="watch pill" data-start="0" aria-haspopup="dialog"><svg><use href="#play"/></svg>观看宣传片 <span>02:09</span></button>
     </div>
-    <div class="meta">Windows x64 <b>·</b> <span data-size>2.69 MiB</span> <b>·</b> 免费开源</div>
+    <div class="meta">Windows x64 <b>·</b> <span data-size>3.30 MiB</span> <b>·</b> 免费开源</div>
   </div>
   <div class="stage" role="region" aria-label="启动台交互预览">
     <div class="bar">
@@ -64,7 +64,27 @@
     <noscript><img src="./assets/preview.webp" alt="岚启动台的应用网格和动态 Dock"></noscript>
   </div>
   </div>
-  <a class="explore" href="#features" aria-label="向下查看功能亮点"><svg><use href="#down"/></svg></a>
+  <a class="explore" href="#film" aria-label="向下查看宣传片"><svg><use href="#down"/></svg></a>
+</section>
+<section class="cinema" id="film" aria-labelledby="filmTitle">
+  <div class="section film-layout">
+    <a class="poster" href="https://lanpad.yhclai.cn/media/lanpad-2027-1080.mp4" data-start="0" aria-haspopup="dialog" aria-label="播放完整宣传片，2 分 09 秒">
+      <img src="https://lanpad.yhclai.cn/media/lanpad-film.webp" width="1600" height="900" alt="" loading="lazy">
+      <span class="play-disc"><svg viewBox="0 0 32 32"><path d="M8 5Q8 2 11 4L28 14Q31 16 28 18L11 28Q8 30 8 27Z"/></svg></span>
+      <span class="poster-label">播放完整宣传片</span><span class="duration">02:09</span>
+    </a>
+    <div class="film-copy">
+      <div class="eyebrow">LANPAD <span>/</span> 2027</div>
+      <h2 id="filmTitle">两分钟，认识岚</h2>
+      <div class="chapters" role="group" aria-label="从指定章节开始播放">
+        <button data-start="40.27"><span>00:40</span><span>全局搜索</span><svg><use href="#play"/></svg></button>
+        <button data-start="57.38"><span>00:57</span><span>文件夹与动态 Dock</span><svg><use href="#play"/></svg></button>
+        <button data-start="69.27"><span>01:09</span><span>自定义外观与动效</span><svg><use href="#play"/></svg></button>
+        <button data-start="85.27"><span>01:25</span><span>离屏渲染实测</span><svg><use href="#play"/></svg></button>
+        <button data-start="99.27"><span>01:39</span><span>扫描与休眠内存占用</span><svg><use href="#play"/></svg></button>
+      </div>
+    </div>
+  </div>
 </section>
 <section class="section features" id="features">
   <div class="copy">
@@ -81,7 +101,7 @@
   <div class="downloadPanel">
     <img class="appmark" src="./assets/lan.svg" width="72" height="72" loading="lazy" alt="">
     <h2>安装岚启动台</h2>
-    <p><span data-version>v5.3.0</span>　Windows x64　<span data-size>2.69 MiB</span></p>
+    <p><span data-version>v6.6.0</span>　Windows x64　<span data-size>3.30 MiB</span></p>
     <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载最新安装包</a>
     <p class="verify"><a href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a></p>
   </div>
@@ -105,6 +125,21 @@
 </section>
 </main>
 <footer><div class="section"><a class="brand" href="#top"><img width="30" height="30" src="./assets/lan.svg" alt="">Lanpad</a><a href="https://github.com/YAONA-MOD/Lanpad/blob/main/LICENSE">MIT License</a><a href="https://github.com/YAONA-MOD/Lanpad/issues">问题反馈 ↗</a><a href="https://github.com/YAONA-MOD/Lanpad">GitHub ↗</a></div></footer>
-<dialog aria-label="岚 · 启动台演示"><button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button><video controls playsinline preload="none" poster="./assets/preview.webp" aria-label="应用网格、文件夹展开、主题切换、动态 Dock 及搜索演示" src="./assets/demo.mp4?v=431"></video><img alt="" hidden></dialog>
+<dialog aria-label="岚 · 启动台">
+  <button class="close" aria-label="关闭" autofocus><svg><use href="#close"/></svg></button>
+  <div class="player" hidden>
+    <div class="film-bar">
+      <strong>岚 · 宣传片</strong>
+      <select id="chapter" aria-label="跳转章节"><option value="0">从头播放</option></select>
+      <select id="quality" aria-label="清晰度">
+        <option value="1080">1080p</option>
+        <option value="720">720p</option>
+      </select>
+    </div>
+    <video controls playsinline preload="none" aria-label="岚启动台 2027 宣传片，含中文字幕"></video>
+    <div class="film-error" role="alert" hidden>暂时无法播放，请切换清晰度或<a>直接打开视频 ↗</a></div>
+  </div>
+  <img alt="" hidden>
+</dialog>
 </body>
 </html>

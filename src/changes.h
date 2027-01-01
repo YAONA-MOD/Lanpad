@@ -34,6 +34,8 @@ bool allowed(const fs::path &p, const Keys &omit, bool inspect) {
     return true;
 }
 struct Watch {
+    // Optional file-index client consumes raw paths, independently of the app-catalog filters.
+    function<void(const fs::path &,DWORD)> fileEvent;
     mutex gate;
     Work pending;
     atomic<ULONGLONG> first = 0, last = 0;
@@ -73,11 +75,13 @@ struct Watch {
         OVERLAPPED ov{};
         alignas(4) BYTE buf[32768];
         bool active = false;
+        bool fileChanges = false;
         bool arm() {
             ResetEvent(ov.hEvent);
             return active = !!ReadDirectoryChangesW(
                        file, buf, sizeof(buf), TRUE,
-                       FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME, nullptr, &ov, nullptr);
+                       FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
+                       (fileChanges ? FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE : 0), nullptr, &ov, nullptr);
         }
         ~Slot() {
             if (file != INVALID_HANDLE_VALUE) {
@@ -107,6 +111,7 @@ struct Watch {
                         return;
                     auto s = make_unique<Slot>();
                     s->dir = root;
+                    s->fileChanges = bool(fileEvent);
                     s->file = CreateFileW(root.c_str(), FILE_LIST_DIRECTORY,
                                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
@@ -143,12 +148,20 @@ struct Watch {
                     DWORD n = 0;
                     bool ok = GetOverlappedResult(s.file, &s.ov, &n, FALSE);
                     s.active = false;
-                    if (!ok || !n)
-                        note({}, false);
+                    if (!ok || !n) {
+                        if(fileEvent)fileEvent({},0);
+                        else note({}, false);
+                    }
                     else
                         for (DWORD pos = 0; pos < n;) {
                             auto e = (FILE_NOTIFY_INFORMATION *)(s.buf + pos);
                             fs::path path = s.dir / wstring(e->FileName, e->FileNameLength / 2);
+                            if(fileEvent){
+                                fileEvent(path,e->Action);
+                                if(!e->NextEntryOffset)break;
+                                pos+=e->NextEntryOffset;
+                                continue;
+                            }
                             auto ext = lower(path.extension().wstring());
                             auto dir = path.parent_path();
                             if ((ext == L".exe" || ext == L".lnk" || ext == L".url") &&

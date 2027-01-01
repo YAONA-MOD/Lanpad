@@ -1,6 +1,6 @@
 #pragma once
 // 与启动台共用同一个窗口。弹层状态独立于网格、文件夹以及输入法编辑状态。
-enum class Pop { None, Settings, Items, Blank, Tray, Name, Confirm, Editor };
+enum class Pop { None, Settings, Items, Blank, Tray, Name, Confirm, Editor, Remove };
 struct Command {
     int id;
     wstring label;
@@ -27,7 +27,8 @@ struct Chrome {
     bool active() const { return kind != Pop::None; }
     bool lowResolution = false;
     bool editingIcon() const { return kind == Pop::Editor; }
-    bool dialog() const { return kind == Pop::Name || kind == Pop::Confirm || editingIcon(); }
+    bool removing() const {return kind == Pop::Remove;}
+    bool dialog() const { return kind == Pop::Name || kind == Pop::Confirm || editingIcon() || removing(); }
     bool settings() const { return kind == Pop::Settings; }
     bool childVisible() const { return child.to > 0; }
     static constexpr float rowH = 39, gap = 11, header = 68;
@@ -59,7 +60,7 @@ struct Chrome {
     }
     // 每个弹层围绕触发位置衔接，键盘 / 鼠标共用以下控件几何。
     Box bounds(int id) const {
-        if (settings()) {
+        if (settings() || removing()) {
             for (auto &[zoneId, b] : zones)
                 if (zoneId == id)
                     return b;
@@ -93,7 +94,7 @@ struct Chrome {
     }
     vector<int> order() const {
         vector<int> ids;
-        if (settings()) {
+        if (settings() || removing()) {
             for (auto &[zoneId, b] : zones)
                 if (zoneId != 471)
                     ids.push_back(zoneId);

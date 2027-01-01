@@ -8,70 +8,14 @@ struct Thumb {
     int w = 0, h = 0;
     vector<UINT32> pixels;
 };
-future<Thumb> thumbRequest;
-Bitmap previewArt;
-wstring thumbDone;
-wstring photoPath;
-Bitmap photoArt;
-future<Thumb> photoTask;
-Motion photoShow;
-void togglePhoto() {
-    if (!photoPath.empty()) {
-        photoPath.clear();
-        photoArt.Reset();
-        fitQuick();
-        wakeUntil = max(wakeUntil, t + .35);
-        return;
-    }
-    if (selected < 0 || selected >= int(results.size()) || !index.extra.contains(results[selected]))
-        return;
-    auto &item = index.extra.at(results[selected]);
-    if (item.path.empty() || !fs::path(item.path).is_absolute() || item.kind == L"文件夹" ||
-        PathIsUNCW(item.path.c_str()))
-        return;
-    if (photoTask.valid()) {
-        if (photoTask.wait_for(chrono::seconds(0)) != future_status::ready)
-            return;
-        photoTask.get();
-    }
-    photoPath = item.path;
-    photoShow.set(0);
-    animate(photoShow, 1, .33f, 4);
-    if (!test)
-        photoTask = async(launch::async, thumbnail, photoPath, true);
-    fitQuick();
-}
-void paintPhoto(Box b) {
-    if (photoTask.valid()) {
-        if (photoTask.wait_for(chrono::seconds(0)) == future_status::ready) {
-            auto p = photoTask.get();
-            if (!p.pixels.empty() && p.path == photoPath)
-                photoArt = r.bitmap(p.w, p.h, p.pixels.data());
-        } else if (t - photoShow.start < 2)
-            wakeUntil = max(wakeUntil, t + .04);
-        else if (win)
-            SetTimer(win, 9, 200, nullptr);
-    }
-    float a = clamp1(photoShow.value(t)), y = Chrome::midY(b);
-    r.caption(fs::path(photoPath).filename().wstring(), cx(), b.top + 35, 640, 19, a, 550);
-    if (photoArt) {
-        auto size = photoArt->GetSize();
-        float f = min(680 / size.width, 458 / size.height) * (reduced ? 1 : .88f + .12f * photoShow.value(t));
-        r.dc->DrawBitmap(photoArt.Get(), centered(cx(), y, size.width * f, size.height * f), a);
-    } else
-        r.caption(photoTask.valid() ? L"正在加载预览…" : L"此文件没有可用的预览", cx(), y, 535, 19, a);
-    r.caption(L"回车打开     ·     点击或按 Esc 返回", cx(), b.bottom - 30, 540, 15, .78f * a);
-}
-void clearThumb() {
-    photoPath.clear();
-    photoArt.Reset();
-    previewPath.clear();
-    thumbDone.clear();
-    previewArt.Reset();
-}
 static Thumb thumbnail(wstring path, bool large) {
     Thumb result;
     result.path = path;
+    if (lower(fs::path(path).extension().wstring()) == L".svg") {
+        auto img = preview::vectorImage(path, large ? 1280 : 384);
+        if (!img.pixels.empty())
+            return {path, int(img.w), int(img.h), move(img.pixels)};
+    }
     auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(hr))
         return result;
@@ -79,9 +23,7 @@ static Thumb thumbnail(wstring path, bool large) {
         ComPtr<IShellItemImageFactory> item;
         HBITMAP hb = nullptr;
         if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item))) &&
-            SUCCEEDED(item->GetImage(
-                large ? SIZE{1080, 765} : SIZE{160, 160},
-                large ? SIIGBF_THUMBNAILONLY : (SIIGBF_INCACHEONLY | SIIGBF_THUMBNAILONLY), &hb))) {
+            SUCCEEDED(item->GetImage(large ? SIZE{1080, 765} : SIZE{448, 448}, SIIGBF_THUMBNAILONLY, &hb))) {
             BITMAP bm = {};
             GetObjectW(hb, sizeof(bm), &bm);
             if (bm.bmWidth > 0 && bm.bmWidth <= 1536 && bm.bmHeight > 0 && bm.bmHeight <= 1536) {
@@ -112,56 +54,37 @@ static Thumb thumbnail(wstring path, bool large) {
     CoUninitialize();
     return result;
 }
-void previewFile(const lookup::Extra &e, float x, float y) {
-    if (e.path != previewPath) {
-        previewStamp = t;
-        previewPath = e.path;
-        wakeUntil = max(wakeUntil, t + .55);
-    }
-    if (t - previewStamp < .28)
-        return;
-    if (thumbRequest.valid() && thumbRequest.wait_for(chrono::seconds(0)) == future_status::ready) {
-        auto data = thumbRequest.get();
-        if (data.path == e.path) {
-            thumbDone = data.path;
-            previewArt.Reset();
-            if (!data.pixels.empty())
-                previewArt = r.bitmap(data.w, data.h, data.pixels.data());
-        }
-    }
-    if (!test && thumbDone != e.path && !thumbRequest.valid())
-        thumbRequest = async(launch::async, thumbnail, e.path, false);
-    if (thumbRequest.valid() && t - previewStamp < 1)
-        wakeUntil = max(wakeUntil, t + .04);
-    float a = reduced ? 1 : out(float(t - previewStamp - .28) / .18f);
-    float xx = x + 494 + 10 * (1 - a);
-    auto box = centered(xx, y, 123, 62);
-    r.roundBox(box, 13, 0x101d32, a * .93f);
-    r.roundBox(box, 13, 0xffffff, a * .26f, 1);
-    if (previewArt && thumbDone == e.path) {
-        auto sz = previewArt->GetSize();
-        float scale = min(114 / sz.width, 56 / sz.height);
-        r.dc->DrawBitmap(previewArt.Get(), centered(xx, y, sz.width * scale, sz.height * scale), a);
-    } else {
-        auto ext = fs::path(e.path).extension().wstring();
-        r.caption(ext.empty() ? L"文件" : ext, xx, y - 10, 110, 15, a, 600);
-        auto days = index.modified.contains(e.path) ? library::today() - index.modified.at(e.path) : -1;
-        r.caption(days < 0    ? L"本地文件"
-                  : days == 0 ? L"今天修改"
-                  : days == 1 ? L"昨天修改"
-                              : to_wstring(days) + L" 天前",
-                  xx, y + 12, 109, 13, .75f * a);
-    }
-}
+#include "search60.inl"
 void changeGroup(int tab) {
+    if (tab >= 5 && (query == L"@图片" || query == L"@音频" || query == L"@视频")) {
+        query = L"@" + finder::label(finder::Type(tab));
+        positionText(query.size());
+    }
     resultGroup = tab;
     search();
 }
 Keys matches() {
+    cancelFiles();
     if (quick && query.empty())
         return suggestions();
+    if (query == L"@收藏" || query == L"@固定") {
+        index.extra.clear();
+        Keys saved;
+        addSaved66(saved, true);
+        return saved;
+    }
     index.rankTime = !!opt[UsageRank];
-    auto keys = index.run(query, cat, excludedKeys(), localFiles);
+    finder::Query spec(query, resultGroup);
+    bool indexed = files60 && spec.valid;
+    static const vector<pair<wstring, bool>> noPaths;
+    auto keys = index.run(query, cat, excludedKeys(), indexed ? noPaths : localFiles);
+    if (indexed && spec.explicitFiles)
+        keys.clear();
+    else if (indexed)
+        erase_if(keys, [&](auto &key) {
+            auto it = index.extra.find(key);
+            return it != index.extra.end() && fs::path(it->second.path).is_absolute();
+        });
     if (query.starts_with(L">")) {
         auto raw = lookup::compact(query.substr(1));
         for (int i = 2; i >= 0; --i) {
@@ -183,19 +106,24 @@ Keys matches() {
                         : e.path.empty()                      ? 0
                                                               : 2;
             }
+            if (resultGroup >= 5 && group == 2)
+                return int(finder::category(lower(index.extra.at(k).path))) != resultGroup;
             return group != resultGroup;
         });
+    if (indexed) {
+        baseResults = keys;
+        sendFiles();
+    }
     return keys;
 }
 Box spotBox() const {
     if (!photoPath.empty())
         return RectF(cx() - 368, 151, cx() + 368, 749);
     int n = min(8, max(1, int(results.size()) - currentSpot() * 8));
-    return RectF(cx() - 368, 151, cx() + 368, 250 + 74.f * n);
+    float bottom = galleryOn() ? (solo60() ? 800.f : 638.f) : max(250 + 74.f * n, sidePanel() ? 650.f : 0.f);
+    return RectF(cx() - 368, 151, cx() + 368, max(bottom, actionOpen.to && !quick ? 388.f : 0.f));
 }
-int currentSpot() const {
-    return int(page.to + .5f);
-}
+int currentSpot() const { return int(page.to + .5f); }
 void drawSpot() {
     float a = filter.value(t);
     auto box = spotBox();
@@ -206,9 +134,11 @@ void drawSpot() {
     dc->GetTransform(&original);
     dc->SetTransform(Mat::Translation(0, slide) * original);
     if (!quick)
-        panelSurface(box, 29, .70f + .3f * a, r.liquid.spot.art);
+        panelSurface(outerSpot(), 29, .70f + .3f * a, r.liquid.spot.art);
     if (!photoPath.empty()) {
         paintPhoto(box);
+        paintFlight66();
+        paintFileMenu();
         dc->SetTransform(original);
         return;
     }
@@ -218,99 +148,145 @@ void drawSpot() {
         if (query.empty())
             r.caption(L"建议与最近打开", x + 29, y + 29, 280, 15, .8f, 550, 0xffffff, -1);
         else {
-            const wchar_t *labels[] = {L"全部", L"应用", L"文件", L"文件夹", L"设置"};
-            for (int j = 0; j < 5; j++) {
-                float mid = x + 64 + j * 89.f;
-                if (j == resultGroup || abs(mouse.x - mid) < 42 && abs(mouse.y - y - 28) < 17)
-                    r.roundBox(centered(mid, y + 28, 80, 31), 15, 0xffffff, j == resultGroup ? .19f : .08f);
-                r.caption(labels[j], mid, y + 28, 77, 15, j == resultGroup ? 1 : .75f, 520);
+            const wchar_t *labels[] = {L"全部", L"应用", L"文件", L"文件夹",
+                                       L"设置", L"图片", L"视频", L"音频"};
+            glassTab66(x, y, 1);
+            for (int j = 0; j < 8; j++) {
+                float mid = x + 48 + j * 64.f;
+                if (j != resultGroup && abs(mouse.x - mid) < 31 && abs(mouse.y - y - 28) < 17)
+                    r.roundBox(centered(mid, y + 28, 62, 31), 15, 0xffffff, j == resultGroup ? .19f : .08f);
+                r.caption(labels[j], mid, y + 28, 61, 15, j == resultGroup ? 1 : .75f, 520);
             }
         }
     }
-    if (over < 0 || over >= int(results.size()) || !index.extra.contains(results[over]))
-        previewPath.clear();
-    r.caption(to_wstring(results.size()) + L" 项结果", box.right - 30, y + 29, 150, 14, .66f, 450, 0xffffff,
-              1);
+    if (resultGroup >= 5)
+        r.symbol(layout66 == 0 ? 0xe80a : layout66 == 1 ? 0xe8a9 : 0xe8fd, box.left + 555, y + 29, 17, .9f);
+    auto count60 = to_wstring(max<uint64_t>(results.size(), fileTotal)) + L" 项";
+    if (filePending)
+        count60 = L"搜索中…";
+    else if (!pickedFiles66.empty())
+        count60 = L"已选 " + to_wstring(pickedFiles66.size());
+    r.caption(count60, box.right - 25, y + 29, 135, 14, .72f, 450, 0xffffff, 1);
     if (n < 1)
-        r.caption(L"没有匹配项，试试拼音、首字母或应用名称", cx(), y + 86, 640, 18, .92f);
+        r.caption(filePending                    ? L"正在搜索本机文件…"
+                  : files60 && files60->building ? L"索引建立中，稍后会自动补充结果"
+                                                 : L"没有匹配项，试试拼音、首字母或文件名",
+                  cx(), y + 86, 640, 18, .92f);
     int active = over >= base && over < base + n ? over : selected;
     if (active < base || active >= base + n)
         active = base;
-    float local = float(active - base);
-    if (cursorY.to != local) {
-        if (reduced || !n)
-            cursorY.set(local);
-        else
-            animate(cursorY, local, .19f, 1);
-    }
-    if (n > 0) {
-        auto bar = centered(cx(), y + 88 + 74 * clamp(cursorY.value(t), 0.f, float(n - 1)), 708, 70);
-        r.gradient(bar, 17, accent(), accentDark(), .78f, .86f, true);
-        r.roundBox(bar, 17, 0xffffff, .27f, 1);
-    }
-    for (int i = 0; i < n; i++) {
-        int j = base + i;
-        auto &key = results[j];
-        float yy = y + 88 + 74 * i;
-        bool currentRow = j == active;
-        wstring title, detail;
-        float opacity = .55f + .45f * a;
-        if (index.extra.contains(key)) {
-            auto &e = index.extra.at(key);
-            title = e.title;
-            detail = e.kind;
-            if (!e.path.empty() && fs::path(e.path).is_absolute())
-                detail += L"  ·  " + fs::path(e.path).parent_path().filename().wstring();
-            r.roundBox(centered(x + 54, yy, 44, 44), 12, 0xffffff, .13f);
-            r.symbol(e.glyph, x + 54, yy, 24, opacity);
-        } else {
-            title = displayName(key);
-            if (cat.groups.contains(key)) {
-                detail = L"启动台文件夹 · " + to_wstring(folderView.at(key).size()) + L" 个应用";
-                r.dc->DrawBitmap(r.folderGlass.Get(), centered(x + 54, yy, 46, 46), opacity);
-                auto &v = folderView.at(key);
-                for (int m = 0; m < min(4, int(v.size())); m++)
-                    r.icon(cat.apps.at(v[m]), x + 54 + (m % 2 - .5f) * 18, yy + (m / 2 - .5f) * 18, 15,
-                           opacity);
-            } else {
-                detail = library::category(title);
-                for (auto &[id, folderItem] : cat.groups)
-                    if (find(folderItem.items.begin(), folderItem.items.end(), key) !=
-                        folderItem.items.end()) {
-                        detail = L"应用  ·  " + folderItem.name;
-                        break;
+    if (solo60())
+        paintPhoto(mediaBox());
+    else if (galleryOn())
+        paintTiles(base, n, active, clamp1(a));
+    else {
+        float local = float(active - base);
+        float gone = reduced ? 0 : 1 - clamp1(float((t - rowsTime) / .115));
+        if (gone > 0 && n == 0 && filePending)
+            for (auto &[title, pos] : oldRows)
+                r.caption(title, x + 94 + 7 * (1 - gone), y + 88 + 74 * pos, 465, 17, .34f * gone, 490,
+                          0xffffff, -1);
+        if (cursorY.to != local) {
+            if (reduced || !n)
+                cursorY.set(local);
+            else
+                animate(cursorY, local, .19f, 1);
+        }
+        if (n > 0) {
+            auto bar = centered(cx(), y + 88 + 74 * clamp(cursorY.value(t), 0.f, float(n - 1)), 708, 70);
+            r.gradient(bar, 17, accent(), accentDark(), .55f, .68f, true);
+            r.gradient(bar, 17, 0xffffff, 0x87caff, .16f, .035f);
+            r.roundBox(bar, 17, 0xffffff, .27f, 1);
+        }
+        for (int i = 0; i < n; i++) {
+            int j = base + i;
+            auto &key = results[j];
+            float yy = y + 88 + 74 * i;
+            bool currentRow = j == active;
+            wstring title, detail;
+            float entry = reduced ? 1 : out(float(t - rowsTime - i * .023) / .245f);
+            float opacity = .42f + .58f * entry;
+            if (auto prior = rowMemory.find(key); prior != rowMemory.end()) {
+                yy += 74 * (prior->second - i) * (1 - entry);
+                opacity = 1;
+            } else
+                yy += 9 * (1 - entry);
+            if (index.extra.contains(key) && pickedFiles66.contains(index.extra.at(key).path))
+                r.roundBox(centered(cx(), yy, 708, 70), 17, 0x78c9ff, .23f);
+            if (index.extra.contains(key)) {
+                auto &e = index.extra.at(key);
+                title = e.title;
+                detail = e.kind;
+                if (!e.path.empty() && fs::path(e.path).is_absolute())
+                    detail += L"  ·  " + fs::path(e.path).parent_path().filename().wstring();
+                r.roundBox(centered(x + 54, yy, 44, 44), 12, 0xffffff, .13f);
+                if (!e.path.empty() && fs::path(e.path).is_absolute()) {
+                    listThumb66(e, centered(x + 54, yy, 44, 44), opacity);
+                    if (starred66(e.path))
+                        r.symbol(0xe735, x + 74, yy - 17, 13, opacity, 0xffe59d);
+                    if (pickedFiles66.contains(e.path)) {
+                        r.circle(x + 71, yy + 16, 10, 1, 0, accent());
+                        r.symbol(0xe73e, x + 71, yy + 16, 12, opacity);
                     }
+                } else
+                    r.symbol(e.glyph, x + 54, yy, 24, opacity);
+            } else {
+                title = displayName(key);
+                if (cat.groups.contains(key)) {
+                    detail = L"启动台文件夹 · " + to_wstring(folderView.at(key).size()) + L" 个应用";
+                    r.dc->DrawBitmap(r.folderGlass.Get(), centered(x + 54, yy, 46, 46), opacity);
+                    auto &v = folderView.at(key);
+                    for (int m = 0; m < min(4, int(v.size())); m++)
+                        r.icon(cat.apps.at(v[m]), x + 54 + (m % 2 - .5f) * 18, yy + (m / 2 - .5f) * 18, 15,
+                               opacity);
+                } else {
+                    detail = library::category(title);
+                    for (auto &[id, folderItem] : cat.groups)
+                        if (find(folderItem.items.begin(), folderItem.items.end(), key) !=
+                            folderItem.items.end()) {
+                            detail = L"应用  ·  " + folderItem.name;
+                            break;
+                        }
 
-                r.icon(cat.apps.at(key), x + 54, yy, 46, opacity);
+                    r.icon(cat.apps.at(key), x + 54, yy, 46, opacity);
+                }
             }
-        }
-        bool preview = j == over && index.extra.contains(key) && !index.extra.at(key).path.empty() &&
-                       fs::path(index.extra.at(key).path).is_absolute() &&
-                       index.extra.at(key).kind != L"文件夹";
-        if (preview)
-            previewFile(index.extra.at(key), x, yy);
-        float span = preview && t - previewStamp > .28 ? 320.f : 468.f;
-        r.caption(title, x + 94, yy - 10, span, 18, opacity, 550, 0xffffff, -1);
-        r.caption(detail, x + 94, yy + 14, span, 14, opacity * .77f, 400, 0xffffff, -1);
-        if (currentRow) {
-            bool app = cat.apps.contains(key);
-            for (int slot = 0; slot < 2; slot++) {
-                float ax = box.right - 126 + 45 * slot;
-                if (abs(mouse.x - ax) < 22 && abs(mouse.y - yy) < 32)
-                    r.circle(ax, yy, 17, .22f);
-                r.symbol(slot ? 0xe8c8 : app ? (pinned(key) ? 0xe735 : 0xe734) : 0xe8b7, ax, yy, 18, .96f);
+            float span = 468.f;
+            highlight66(title, x + 94, yy - 10, span, opacity);
+            r.caption(title, x + 94, yy - 10, span, 18, opacity, 550, 0xffffff, -1);
+            r.caption(detail, x + 94, yy + 14, span, 14, opacity * .77f, 400, 0xffffff, -1);
+            if (currentRow) {
+                bool app = cat.apps.contains(key);
+                for (int slot = 0; slot < 2; slot++) {
+                    float ax = box.right - 126 + 45 * slot;
+                    if (abs(mouse.x - ax) < 22 && abs(mouse.y - yy) < 32)
+                        r.circle(ax, yy, 17, .22f);
+                    r.symbol(slot  ? 0xe8c8
+                             : app ? (pinned(key) ? 0xe735 : 0xe734)
+                                   : 0xe8b7,
+                             ax, yy, 18, .96f);
+                }
+                r.symbol(0xe751, box.right - 40, yy, 18, .91f);
             }
-            r.symbol(0xe751, box.right - 40, yy, 18, .91f);
         }
     }
+    if (sidePanel())
+        paintPhoto(mediaBox());
     r.line(x + 25, box.bottom - 41, box.right - 25, box.bottom - 41, .7f, .16f);
     r.caption(quick && query.empty()
                   ? L"# 分类       @ 文件       > 系统设置       输入算式可计算"
-                  : L"Enter  打开     F3  大图预览     Ctrl + C  复制     Ctrl + Enter  定位",
+                  : L"F3  预览    Ctrl 多选    右键操作    Ctrl + Enter 定位" +
+                        (fileMillis >= 0
+                             ? wstring(externalHits ? L"     含 Everything  ·  " : L"     本地  ·  ") +
+                                   (fileMillis < 1 ? wstring(L"<1") : to_wstring(int(fileMillis + .5))) +
+                                   L" ms"
+                             : L""),
               x + 30, box.bottom - 21, 583, 13, .72f, 450, 0xffffff, -1);
     if (pages(false) > 1 && !(quick && noticeEnd > t))
         r.caption(to_wstring(currentSpot() + 1) + L" / " + to_wstring(pages(false)), box.right - 29,
                   box.bottom - 21, 90, 13, .8f, 450, 0xffffff, 1);
+    paintFlight66();
+    paintFileMenu();
     dc->SetTransform(original);
 }
 void launchExtra(const lookup::Extra &e) {
@@ -318,7 +294,7 @@ void launchExtra(const lookup::Extra &e) {
         runFlow(int(e.title.back() - L'1'));
         return;
     }
-    if (e.kind == L"最近搜索" || e.kind == L"常用搜索") {
+    if (e.kind == L"固定搜索" || e.kind == L"最近搜索" || e.kind == L"常用搜索") {
         query = e.title;
         positionText(query.size());
         search();
@@ -359,6 +335,12 @@ void launchExtra(const lookup::Extra &e) {
         return;
     }
     if (INT_PTR(ShellExecuteW(win, L"open", e.path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32) {
+        if (historyOn && fs::path(e.path).is_absolute()) {
+            erase(index.recentFiles, e.path);
+            index.recentFiles.insert(index.recentFiles.begin(), e.path);
+            if (index.recentFiles.size() > 128)
+                index.recentFiles.resize(128);
+        }
         rememberQuery();
         hide();
     } else

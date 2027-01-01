@@ -13,7 +13,7 @@ struct LensPass {
     float tint=0, gloss=1, grain=.3f, depth=1.1f;
     float material = 2, accent = 0, swell = 0, side = 0;
     float pass = .55f, bend = 1;
-    Surface dock, editor, search, settings, modal, sheen, popover, flyout, sheet, prompt, spot;
+    Surface dock, editor, search, settings, modal, sheen, popover, flyout, sheet, prompt, spot, fileLens;
     map<wstring, Surface> mini;
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
@@ -57,7 +57,7 @@ struct LensPass {
             return;
         }
         if (!grid) {
-            dock.valid = search.valid = settings.valid = spot.valid = false;
+            dock.valid = search.valid = settings.valid = spot.valid = fileLens.valid = false;
             mini.clear();
         }
         modal.valid = false;

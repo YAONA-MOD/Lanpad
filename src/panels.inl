@@ -106,6 +106,7 @@ void focusRect(int id, Box b, float radius, float a) {
         r.roundBox(b, radius, 0xc4e8ff, a * .95f, 1.3f);
 }
 #include "hub.inl"
+#include "removal_view.inl"
 void paintList(bool sub) {
     auto box = sub ? ui.sub : ui.frame;
     float width = Chrome::w(box);
@@ -124,7 +125,7 @@ void paintList(bool sub) {
             r.icon(cat.apps.at(ui.key), 34, 34, 35, a);
         r.caption(title, 63, 25, width - 82, 16, a, 600, 0xffffff, -1);
         wstring note = group            ? to_wstring(folderView.at(ui.key).size()) + L" 个应用"
-                       : ui.key.empty() ? L"版本 5.3.0"
+                       : ui.key.empty() ? L"版本 6.6.0"
 
                        : cat.apps.at(ui.key).packaged ? L"打包应用"
                                                       : library::category(title);
@@ -148,7 +149,7 @@ void paintList(bool sub) {
         if (!sub && i && ui.rows[i].section != ui.rows[i - 1].section)
             r.line(17, y - 25, width - 17, y - 25, .7f, .17f * opacity);
         bool selectedRow = hot == id;
-        bool destructive = id == 5 || id == 13;
+        bool destructive = id == 5 || id == 13 || id == 77;
         UINT ink = destructive && !selectedRow ? 0xffadab : 0xffffff;
         wstring label = sub ? cat.name(ui.targets[id - 100]) : ui.rows[i].label;
         wstring hint = sub ? L"" : ui.rows[i].hint;
@@ -240,6 +241,8 @@ void paintChrome() {
     overlayOrigin();
     if (ui.settings())
         paintSettings();
+    else if (ui.removing())
+        paintRemoval();
     else if (ui.editingIcon())
         paintEditor();
     else if (ui.dialog())
@@ -453,6 +456,7 @@ void context(int idx, bool tray = false) {
                 rows.emplace_back(15, L"显示快捷方式位置", 0xe838, 1);
                 rows.emplace_back(16, L"重新指定启动文件…", 0xe71b, 1);
             }
+            rows.emplace_back(77, L"卸载应用…", 0xe74d, 2);
         }
     } else if (tray) {
         rows.emplace_back(1, L"显示启动台", 0xe80f, 0, hotkey ? combination(0) : L"");
@@ -582,6 +586,14 @@ void updateAppearance(int id) {
 void runCommand(int id) {
     if (id <= 0 || !ui.open.to)
         return;
+    if(ui.removing()){
+        removalAction(id);
+        return;
+    }
+    if(id==77 && ui.kind==Pop::Items){
+        startRemoval();
+        return;
+    }
     if (ui.settings() && id >= 200) {
         hubAction(id);
         return;
@@ -799,7 +811,7 @@ void chromeKey(UINT vk) {
         return;
     }
     if (ui.settings() && hub >= 10 && vk == VK_ESCAPE) {
-        setHub(hub == 23 || hub==25 ? 21 : section(hub));
+        setHub(hub==28?17:hub == 23 || hub==25 ? 21 : section(hub));
         return;
     }
     if (ui.settings() && ui.keyFocus >= 400 && ui.keyFocus < 400 + OptionCount &&
@@ -839,7 +851,9 @@ void chromeKey(UINT vk) {
         }
     }
     if (vk == VK_RETURN || (vk == VK_SPACE && ui.kind != Pop::Name)) {
-        if (ui.editingIcon())
+        if (ui.removing()){
+            if(ui.keyFocus && ui.keyboard)runCommand(ui.keyFocus);
+        } else if (ui.editingIcon())
             runCommand(ui.keyFocus ? ui.keyFocus : 91);
         else if (ui.dialog())
             runCommand(ui.keyFocus == 90 ? 90 : 91);
@@ -871,6 +885,10 @@ void chromeKey(UINT vk) {
     hoverCommand(order[j], true);
 }
 void chromeWheel(int d) {
+    if(ui.removing()){
+        removalAction(d>0?703:704);
+        return;
+    }
     if (ui.settings() && hub >= 11) {
         hubAction(d > 0 ? 238 : 239);
         return;

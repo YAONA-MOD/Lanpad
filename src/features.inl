@@ -315,7 +315,7 @@ bool changeSources(library::Sources next, bool rescan = false) {
     bool changedDisks = sources.drives != next.drives || sources.omitted!=next.omitted;
     sources = move(next);
     if (changedDisks) {
-        watch.reset();pausedWalk=false;firstWalk=false;changedPaths={};syncWatcher();
+        watch.reset();pausedWalk=false;firstWalk=false;changedPaths={};syncWatcher();restartFiles();
         if (driveScan)
             driveScan->worker.request_stop();
         driveRequested = sources.drives;
