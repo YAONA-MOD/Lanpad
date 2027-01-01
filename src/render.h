@@ -42,6 +42,7 @@ struct Renderer {
     map<pair<int, int>, Bitmap> walls;
     Bitmap silkCache;
     void trim() {
+        soft = {};
         tiles.clear();
         uiFrame.Reset();
         uiDown.Reset();
@@ -55,6 +56,7 @@ struct Renderer {
         liquid.popover = {};
         liquid.flyout = {};
         liquid.spot = {};
+        liquid.attached = {};
         liquid.fileLens = {};
         if(liquid.mini.size()>20)liquid.mini.clear();
         liquid.sheen = {};
@@ -914,8 +916,72 @@ struct Renderer {
             swatch[j] = bitmap(widthPx, heightPx, out.data());
         }
     }
+    // A replacement blurs only the moving foreground. Keep the glass, outline
+    // and hit geometry on the original target. No desktop capture or readback.
+    struct SoftSwap {
+        Bitmap texture;
+        ComPtr<ID2D1Effect> filter;
+        Mat base;
+        Box rect{};
+        P focus{};
+        float scale = 1, zoom = 1;
+        bool drawing = false, used = false;
+    } soft;
+    void soften(float sigma, Box area, P focus, float zoom) {
+        if (sigma < .21f || soft.drawing)
+            return;
+        auto &s = soft;
+        dc->GetTransform(&s.base);
+        bool wide = area.right - area.left > 600;
+        s.scale = min(s.base._11, software ? (wide ? .6f : 1.f) : (wide ? 1.15f : 1.65f));
+        if (s.scale <= 0)
+            return;
+        UINT w = UINT(ceil((area.right - area.left) * s.scale)),
+             h = UINT(ceil((area.bottom - area.top) * s.scale));
+        if (!w || !h)
+            return;
+        if (!s.filter && FAILED(dc->CreateEffect(CLSID_D2D1GaussianBlur, &s.filter)))
+            return;
+        if (!s.texture || s.texture->GetPixelSize().width < w || s.texture->GetPixelSize().height < h) {
+            auto props = BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt());
+            Bitmap temp;
+            if (FAILED(dc->CreateBitmap(SizeU(w, h), nullptr, 0, &props, &temp)))
+                return;
+            s.texture = move(temp);
+        }
+        s.rect = area;
+        s.focus = focus;
+        s.zoom = zoom;
+        s.filter->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, sigma * s.scale);
+        s.filter->SetValue(D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
+                           software ? D2D1_GAUSSIANBLUR_OPTIMIZATION_SPEED
+                                    : D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED);
+        dc->SetTarget(s.texture.Get());
+        dc->Clear(ColorF(0u, 0.f));
+        dc->SetTransform(Mat::Translation(-area.left, -area.top) * Mat::Scale(s.scale, s.scale));
+        s.drawing = s.used = true;
+    }
+    void resolveSoft(Box clip) {
+        auto &s = soft;
+        if (!s.drawing)
+            return;
+        dc->SetTarget(screen.Get());
+        dc->SetTransform(s.base);
+        dc->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+        dc->SetTransform(Mat::Scale(1 / s.scale, 1 / s.scale) * Mat::Translation(s.rect.left, s.rect.top) *
+                         Mat::Scale(s.zoom, s.zoom, s.focus) * s.base);
+        s.filter->SetInput(0, s.texture.Get());
+        dc->DrawImage(s.filter.Get());
+        s.filter->SetInput(0, nullptr);
+        dc->PopAxisAlignedClip();
+        dc->SetTransform(s.base);
+        s.drawing = false;
+    }
     void end(float opacity) {
         check(dc->EndDraw());
+        if (!soft.used && soft.texture)
+            soft = {};
+        soft.used = false;
         budget();
         if (chain) {
             check(chain->Present(1, 0));

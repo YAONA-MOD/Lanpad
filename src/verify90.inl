@@ -21,8 +21,8 @@
     u.reset();
     u.quick = true;
     u.resultGroup = 0;
-    for (auto term :
-         {L"效率中心", L"灵动岛", L"音乐播放器", L"桌面岛", L"恢复工作区", L"电脑还有多少空间", L"图片转webp", L"关闭所有浏览器", L"左半屏"}) {
+    for (auto term : {L"效率中心", L"灵动岛", L"音乐播放器", L"桌面岛", L"恢复工作区", L"电脑还有多少空间",
+                      L"图片转webp", L"关闭所有浏览器", L"左半屏"}) {
         u.query = term;
         Keys keys;
         u.add90(keys);
@@ -65,7 +65,9 @@
     if (fs::exists(L"C:\\Windows\\System32\\archiveint.dll")) {
         Keys entries = {file(L"demo.py"), file(L"demo.obj")};
         auto zip = file(L"test.zip");
-        expect(preview::pack90(entries, zip) && !preview::pack90(entries, zip),
+        atomic<int> packing96{0};
+        expect(preview::pack90(entries, zip, &packing96) && packing96.load() == 99 &&
+                   !preview::pack90(entries, zip),
                "ZIP output never replaces existing file");
         auto contents = read(zip);
         expect(contents.lines == Keys{L"demo.py", L"demo.obj"}, "ZIP file list round trip");
@@ -80,6 +82,46 @@
     auto png = [&]() { return async(launch::async, preview::convert90, source, L"").get(); };
     expect(png() && !png() && !read(source + L".png").images.empty(),
            "PNG conversion, readable output and no overwrite");
+    u.reset();
+    notch::Agenda::Form form{{notch::localDay(), -1, L"测试日程"}, false};
+    auto editor = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(961), nullptr,
+                                     notch::Agenda::editor, LPARAM(&form));
+    expect(editor && GetDlgItem(editor, 9611) && GetDlgItem(editor, 9612) && GetDlgItem(editor, IDOK),
+           "calendar editor, title, local time and save button");
+    SetDlgItemTextW(editor, 9612, L"28:00");
+    SendMessageW(editor, WM_COMMAND, IDOK, 0);
+    expect(form.item.minute == -1 && GetWindowTextLengthW(GetDlgItem(editor, 9614)) > 0,
+           "calendar form rejects invalid time");
+    SetDlgItemTextW(editor, 9612, L"14:35");
+    SendMessageW(editor, WM_COMMAND, IDOK, 0);
+    expect(form.item.minute == 875 && form.item.title == L"测试日程", "calendar form stores title and time");
+    DestroyWindow(editor);
+    u.quick = u.attached96 = true;
+    u.query = L">设置";
+    u.positionText(u.query.size());
+    u.search();
+    u.t += .6;
+    u.filter.set(1);
+    u.focus.set(1);
+    u.opening.set(1);
+    u.quickHeight.set(u.spotBox().bottom);
+    u.quickOffset = {0, 58};
+    auto cap = u.searchShape96(u.outerSpot(), 1);
+    expect(cap.contains({Pad::quickCanvas * .5f, 0}) && !cap.contains({1, 1}) && cap.half == 368,
+           "island search anchors at top");
+    const bool priorReduced = u.reduced;
+    u.reduced = false;
+    u.opening.set(0);
+    u.reveal(true);
+    u.t += u.effect(.094f);
+    u.draw();
+    expect(u.r.soft.texture && !u.r.soft.drawing, "search refocus composited above glass");
+    u.r.png(outDir / L"island-search-transition.png");
+    shot(L"island-search.png");
+    expect(!u.r.soft.texture, "search returns to sharp text");
+    u.reduced = priorReduced;
+    u.quickOffset = {};
+    u.attached96 = false;
     u.reset();
     u.quick = false;
 }

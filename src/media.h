@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <atomic>
 #include <array>
 #include <vector>
 #include <memory>
@@ -13,7 +14,7 @@ struct Image {
 Image vectorImage(const std::wstring &path, unsigned edge);
 Image clipboardImage(const std::wstring &path);
 std::wstring details(const std::wstring &, bool);
-bool pack90(const std::vector<std::wstring> &,const std::wstring &);
+bool pack90(const std::vector<std::wstring> &,const std::wstring &,std::atomic<int> *percent=nullptr);
 bool convert90(const std::wstring &,const std::wstring &);
 struct Content {
     std::wstring path, description, detail;

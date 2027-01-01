@@ -18,7 +18,12 @@ float4 islandPS(float4 pos:SV_POSITION) : SV_TARGET {
     float2 frag = pos.xy / scene.y;
     float2 p = frag - float2(bounds.x,0.);
     float w=bounds.y, h=bounds.z;
+    p.y-=detail.x;
     float depth=islandDepth(p,w,h,bounds.w,scene.x);
+    if(detail.x>0.) {
+        float r=h*.5;
+        depth=r-length(float2(max(0.,abs(p.x)-w+r),p.y-r));
+    }
     float2 norm = -float2(ddx(depth),ddy(depth))*scene.y;
     float coverage = saturate(depth*scene.y+.5);
     if(coverage<.001) return 0;

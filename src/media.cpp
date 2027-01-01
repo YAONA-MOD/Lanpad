@@ -38,6 +38,8 @@
 #include "nowplaying.h"
 #include <winrt/Windows.Media.Control.h>
 #include <mmdeviceapi.h>
+#include <wrl/implements.h>
+#include <winrt/Windows.UI.Notifications.h>
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mutex>

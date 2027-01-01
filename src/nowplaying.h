@@ -7,7 +7,7 @@
 #include <string>
 
 namespace playing {
-constexpr unsigned Changed = WM_APP + 192;
+constexpr unsigned Changed = WM_APP + 192, Volume = WM_APP + 194, Quiet = WM_APP + 195;
 using Seconds = std::chrono::duration<double>;
 inline double clock() {
     return Seconds(std::chrono::steady_clock::now().time_since_epoch()).count();

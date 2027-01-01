@@ -131,7 +131,7 @@ void paint(double at, Bitmap demo = {}) {
                                lightX.value(at),
                                lightY.value(at),
                                clamp1(hover.value(at)),
-                               glass ? 0.f : .068f,
+                               .055f,
                                0,
                                0,
                                0,
@@ -144,7 +144,35 @@ void paint(double at, Bitmap demo = {}) {
                                mix(from.b[1], to.b[1]),
                                mix(from.b[2], to.b[2]),
                                0};
+    // Keep highlights linked to the artwork, leaving the controls on deep neutral glass.
+    params[7] = lerp(.28f, .76f, v) * (1 - .48f * shapedAlert(at));
+    if (calendarAmount(at) > .001f) {
+        params[7] = lerp(params[7], .47f, calendarAmount(at));
+        for (int i = 0; i < 3; i++) {
+            params[16 + i] = lerp(params[16 + i], array{.19f, .55f, .87f}[i], calendarAmount(at));
+            params[20 + i] = lerp(params[20 + i], array{.25f, .23f, .55f}[i], calendarAmount(at));
+        }
+    }
     device.render(lens, params, -1);
+    auto second = satellite(at);
+    if (second.open > .05f) {
+        if (!badgeLens.art)
+            device.allocate(r.dc.Get(), badgeLens, r.width, r.height);
+        params[0] = second.cx;
+        params[1] = second.half;
+        params[2] = second.height;
+        params[3] = second.radius;
+        params[4] = second.shoulder;
+        params[6] = 0;
+        params[7] = .44f;
+        params[12] = second.inset;
+        for (int i = 0; i < 3; i++) {
+            float channel = float((active.tint >> (16 - 8 * i)) & 255) / 255;
+            params[16 + i] = channel;
+            params[20 + i] = channel * .32f;
+        }
+        device.render(badgeLens, params, -1);
+    }
     device.finish();
     r.dc->SetTarget(r.screen.Get());
     r.dc->BeginDraw();
@@ -153,30 +181,41 @@ void paint(double at, Bitmap demo = {}) {
     auto viewport = RectF(0, 0, r.W, r.H);
     if (demo)
         r.dc->DrawBitmap(demo.Get(), viewport);
+    if (second.open > .05f)
+        r.dc->DrawBitmap(badgeLens.art.Get(), viewport);
     r.dc->DrawBitmap(lens.art.Get(), viewport);
     float e = smooth(u);
     float show = smooth((u - .44f) / .56f);
-    float song = smooth((v - .55f) / .45f);
-    float active = show * song;
+    float song = smooth((v - .47f) / .53f) * (1 - smooth(shapedAlert(at) * 1.6f)) *
+                 (1 - smooth(agendaMotion.value(at) * 1.47f));
+    float songAlpha = show * song;
     auto where = RectF(dx + 1, 0, cx + b.half - 1, b.height - 1);
+    auto peak = [](float t) {
+        t = clamp1(t);
+        float z = 4 * t * (1 - t);
+        return z * z;
+    };
+    // Use the same spring phase in both directions. A scrub, new meter
+    // sample or ordinary progress update must never defocus the controls.
+    float exchange = peak(cut);
+    float change = max({peak(calendarAmount(at)), peak(shapedAlert(at)), peak(v), peak(u) * .54f});
+    bool headerOnly = exchange > 0 && change < .01f;
+    if (!reduced && !dragging()) {
+        float amount = max(exchange, change);
+        r.soften(3.85f * amount, RectF(0, 0, r.W, headerOnly ? 96.f : r.H),
+                 {cx, headerOnly ? min(50.f, b.height * .5f) : b.height * .48f}, 1 - .055f * amount);
+    }
     r.dc->PushAxisAlignedClip(where, D2D1_ANTIALIAS_MODE_ALIASED);
     float more = clamp1(lyricsOpen.value(at)) * 32;
     if (v < 1) {
         r.roundBox(centered(cx, b.height * .5f, 27 + 10 * hover.value(at), 2.25f), 1.125f, 0xffffff,
-                   (1 - e) * (1 - v) * .43f);
-        float idle = show * (1 - smooth(v * 2.5f));
-        if (idle > .001f) {
-            r.symbol(0xe8d6, cx - 84, b.height / 2, 22, idle, 0xb3d8ff);
-            r.caption(unavailable ? L"无法连接媒体服务" : L"暂无播放", cx - 60, b.height / 2 - 10, 157, 15,
-                      idle, 600, 0xffffff, -1);
-            r.caption(unavailable ? L"重新开启灵动岛后再试" : L"播放音乐后可在此控制", cx - 60,
-                      b.height / 2 + 11, 157, 12, idle * .62f, 440, 0xffffff, -1);
-        }
+                   (1 - e) * (1 - v) * .43f * (1 - footer(at)));
     }
+    paintAgenda(r, smooth((u - .60f) / .40f) * smooth((calendarAmount(at) - .32f) / .68f), at);
     if (song > .001f) {
-        float side = lerp(25.f, 64.f, e);
-        float x = dx + lerp(13.f, 26.f, e) + side * .5f, y = lerp(b.height * .5f, 50.f, e);
-        float waveX = cx + b.half - lerp(26.f, 37.f, e);
+        float side = lerp(26.f, 62.f, e);
+        float x = dx + lerp(8.f, 25.f, e) + side * .5f, y = lerp(b.height * .5f, 50.f, e);
+        float waveX = cx + b.half - lerp(21.f, 37.f, e);
         float waveY = lerp(b.height * .5f, 49.f, e);
         if (hot == CoverArt)
             side += 1.5f * emphasis.value(at);
@@ -186,32 +225,44 @@ void paint(double at, Bitmap demo = {}) {
         if (cut < 1)
             r.dc->PushAxisAlignedClip(coverArea, D2D1_ANTIALIAS_MODE_ALIASED);
         if (cut < 1)
-            artwork(r, prior, x - direction * side * cut, y, side, song * (1 - smooth((cut - .42f) / .58f)));
-        artwork(r, to, x + direction * side * (1 - cut), y, side, song * smooth(cut / .58f));
+            artwork(r, prior, x - direction * side * .16f * cut, y, side * (1 - .16f * cut),
+                    song * (1 - smooth(cut / .78f)));
+        artwork(r, to, x + direction * side * .16f * (1 - cut), y, side * (.84f + .16f * cut),
+                song * smooth((cut - .22f) / .78f));
         if (cut < 1)
             r.dc->PopAxisAlignedClip();
         auto tint = [&](int i) { return int((.64f + .36f * mix(from.a[i], to.a[i])) * 255); };
         UINT color = UINT(tint(0) * 65536 + tint(1) * 256 + tint(2));
-        for (int j = 0; j < 6; j++) {
-            float energy = clamp1(levels[j].value(at));
-            float height = 3 + (track.playing && reduced ? float(j % 3) * 3.f : lerp(15.f, 22.f, e) * energy);
-            r.roundBox(centered(waveX + 4.25f * (j - 2.5f), waveY, 2.55f, height), 1.28f, color,
-                       song * lerp(.52f, 1.f, clamp1(play.value(at))));
-        }
-        if (active > .001f) {
+        if (hot == Calendar && u > .92f) {
+            r.circle(waveX, waveY, 17, song * .10f);
+            r.symbol(0xe787, waveX, waveY, 17, song);
+        } else
+            for (int j = 0; j < 6; j++) {
+                float energy = clamp1(levels[j].value(at));
+                float height =
+                    3 + (track.playing && reduced ? float(j % 3) * 3.f : lerp(15.f, 22.f, e) * energy);
+                r.roundBox(centered(waveX + 4.25f * (j - 2.5f), waveY, 2.55f, height), 1.28f, color,
+                           song * lerp(.52f, 1.f, clamp1(play.value(at))));
+            }
+        if (songAlpha > .001f) {
             float top = 11 * (1 - e);
             float bubble = clamp1(toast.value(at));
             auto labels = [&](const playing::Track &info, float shift, float alpha) {
-                float left = dx + 106 + shift;
+                float left = dx + 101 + shift;
                 auto label = info.title.empty() ? sourceName(info.source) : info.title;
                 auto artist = info.artist.empty() ? sourceName(info.source) : info.artist;
-                r.caption(label, left, 38 + top, 207, 18, alpha, 575, 0xffffff, -1);
-                r.caption(artist, left, 63 + top, 209, 14, alpha * .68f, 450, 0xffffff, -1);
+                r.caption(label, left, 39 + top, 213, 18, alpha, 550, 0xffffff, -1);
+                r.caption(artist, left, 62 + top, 213, 14, alpha * .67f, 450, 0xffffff, -1);
             };
             if (cut < 1)
-                labels(old, -direction * cut * 20, active * (1 - cut));
-            labels(track, direction * (1 - cut) * 20, active * cut);
-            float row = active * smooth((u - .64f) / .36f);
+                labels(old, -direction * cut * 13, songAlpha * (1 - smooth(cut / .78f)));
+            labels(track, direction * (1 - cut) * 13, songAlpha * smooth((cut - .22f) / .78f));
+            if (headerOnly && r.soft.drawing) {
+                r.dc->PopAxisAlignedClip();
+                r.resolveSoft(RectF(where.left, 0, where.right, min(where.bottom, 96.f)));
+                r.dc->PushAxisAlignedClip(where, D2D1_ANTIALIAS_MODE_ALIASED);
+            }
+            float row = songAlpha * smooth((u - .64f) / .36f) * smooth((b.height - 120) / 21);
             bool timed = track.duration > 0;
             float thick = clamp1(seekLift.value(at)), scaleY = 1 + (1 - e) * .05f;
             float center = lineY * scaleY;
@@ -254,8 +305,8 @@ void paint(double at, Bitmap demo = {}) {
                 r.roundBox(centered(cx, timeY, 195, 22), 10, 0x070b19, row * bubble * .93f);
                 r.caption(tip, cx, timeY, 187, 12, row * bubble, 480);
             }
-            float iconsY = controlY() + 12 * (1 - e);
-            float iconA = row * smooth((u - .7f) / .30f);
+            float iconsY = min(controlY(), b.height - 23);
+            float iconA = row * smooth((u - .79f) / .21f) * smooth((iconsY - 143) / 18);
             control(r, Toggle, cx, iconsY, iconA, track.toggle, at);
             control(r, Previous, cx - 65, iconsY, iconA, track.previous, at);
             control(r, Next, cx + 65, iconsY, iconA, track.next, at);
@@ -270,6 +321,8 @@ void paint(double at, Bitmap demo = {}) {
         }
     }
     r.dc->PopAxisAlignedClip();
+    r.resolveSoft(where);
+    paintActivity(r, b, second, at);
     r.end(1);
     if (r.labels.size() > 58)
         r.labels.clear();

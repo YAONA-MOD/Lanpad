@@ -4,16 +4,16 @@
 202 RCDATA "third_party\\pypinyin-LICENSE.txt"
 203 RCDATA "src\\setup.jpg"
 1 VERSIONINFO
-FILEVERSION 9,2,0,0
-PRODUCTVERSION 9,2,0,0
+FILEVERSION 9,6,0,0
+PRODUCTVERSION 9,6,0,0
 BEGIN
  BLOCK "StringFileInfo"
  BEGIN
   BLOCK "080404B0"
   BEGIN
    VALUE "FileDescription", "岚 · 启动台安装程序"
-   VALUE "FileVersion", "9.2.0"
-   VALUE "ProductVersion", "9.2.0"
+   VALUE "FileVersion", "9.6.0"
+   VALUE "ProductVersion", "9.6.0"
   END
  END
  BLOCK "VarFileInfo"

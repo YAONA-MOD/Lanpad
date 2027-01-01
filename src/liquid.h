@@ -15,6 +15,8 @@ struct LensPass {
     float tint=0, gloss=1, grain=.3f, depth=1.1f;
     float material = 2, accent = 0, swell = 0, side = 0;
     float pass = .55f, bend = 1;
+    Surface attached;
+    ComPtr<ID3D11PixelShader> attachedPS;
     Surface dock, editor, search, settings, modal, sheen, popover, flyout, sheet, prompt, spot, fileLens;
     map<wstring, Surface> mini;
     ComPtr<ID3D11Device> dev;
@@ -176,7 +178,9 @@ struct LensPass {
             ctx->ClearState();
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(vs.Get(), nullptr, 0);
-            ctx->PSSetShader(ps.Get(), nullptr, 0);
+            if (type == -2 && !attachedPS)
+                check(dev->CreatePixelShader(islandPS92, sizeof(islandPS92), nullptr, &attachedPS));
+            ctx->PSSetShader(type == -2 ? attachedPS.Get() : ps.Get(), nullptr, 0);
             ctx->PSSetSamplers(0, 1, sampler.GetAddressOf());
             ctx->PSSetConstantBuffers(0, 1, params.GetAddressOf());
             started = true;

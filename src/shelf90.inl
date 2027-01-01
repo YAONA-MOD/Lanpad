@@ -1,4 +1,6 @@
 Keys shelf90, clips90, plugins90;
+shared_ptr<atomic<int>> shelfPercent96;
+int shelfKind96 = 0;
 future<wstring> task90;
 bool listening90 = false, predict90 = false;
 map<pair<wstring, wstring>, unsigned> links90;
@@ -107,7 +109,15 @@ void finishShelf90() {
         return;
     KillTimer(win, 102);
     try {
-        notice(task90.get());
+        auto result = task90.get();
+        if (island && island->visible) {
+            if (shelfPercent96 && shelfPercent96->load() == 100)
+                island->flash({0xe73e, shelfKind96 == 824 ? L"压缩完成" : L"转换完成", L"100%", 1, 0x74ebb4},
+                              playing::clock());
+            else
+                island->flash({0xe7ba, result, L"", -1, 0xffcb74}, playing::clock());
+        }
+        notice(result);
     } catch (...) {
         notice(L"处理失败，请检查文件权限");
     }
@@ -198,16 +208,25 @@ void shelfAction90(int id) {
             return;
         encoder = v.front();
     }
-    task90 = async(launch::async, [paths, id, encoder]() -> wstring {
+    shelfPercent96 = make_shared<atomic<int>>(0);
+    shelfKind96 = id;
+    task90 = async(launch::async, [paths, id, encoder, progress = shelfPercent96]() -> wstring {
         if (id == 824) {
             auto dest = (fs::path(paths.front()).parent_path() / L"Lanpad.zip").wstring();
-            return preview::pack90(paths, dest) ? L"已打包到首个文件旁的 Lanpad.zip"
-                                                : L"打包失败，请检查同名文件或系统压缩支持";
+            bool packed = preview::pack90(paths, dest, progress.get());
+            if (packed)
+                *progress = 100;
+            return packed ? L"已打包到首个文件旁的 Lanpad.zip" : L"打包失败，请检查同名文件或系统压缩支持";
         }
         int ok = 0;
-        for (auto &p : paths)
+        int checked = 0;
+        for (auto &p : paths) {
             if (finder::category(lower(p)) == finder::Picture && preview::convert90(p, encoder))
                 ok++;
+            *progress = int(99 * ++checked / paths.size());
+        }
+        if (ok == int(paths.size()))
+            *progress = 100;
         return L"已在原目录生成 " + to_wstring(ok) + L" 张图片，跳过 " + to_wstring(paths.size() - ok) +
                L" 项";
     });

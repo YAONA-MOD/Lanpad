@@ -71,7 +71,7 @@ void paintSettings() {
     if(zone(800,centered(113,623,180,43)) && hub<30) r.roundBox(centered(113,623,180,43),14,0xffffff,a*.11f);
     r.symbol(0xe945,48,623,18,a);
     r.caption(L"效率中心",74,623+downAmount(800),121,17,a,600,0xffffff,-1);
-    r.caption(L"Lanpad   9.2.0", 112, 655, 165, 12, a * .53f, 450);
+    r.caption(L"Lanpad   9.6.0", 112, 655, 165, 12, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);

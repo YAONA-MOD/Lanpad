@@ -129,7 +129,7 @@ bool memoryTight() const {
 Renderer::RestingWall restingWall;
 void restoreBackground() {
     r.theme = theme;
-    r.wallpaper(wallStyle(), parked.Get() == r.gpu.Get() ? &restingWall : nullptr);
+    r.wallpaper(quick && wallStyle() == 3 ? 1 : wallStyle(), parked.Get() == r.gpu.Get() ? &restingWall : nullptr);
     if (generation == restingGeneration && parked && parked.Get() == r.gpu.Get() && !quick) {
         auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, r.fmt());
         r.iconStyle = iconMode;

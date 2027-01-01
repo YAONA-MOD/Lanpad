@@ -48,7 +48,7 @@ struct Archive90 {
         return len <= MAXDWORD && WriteFile(file, bytes, DWORD(len), &n, nullptr) && n == len ? intptr_t(n)
                                                                                               : -1;
     }
-    bool pack(const std::vector<std::wstring> &paths, HANDLE file) {
+    bool pack(const std::vector<std::wstring> &paths, HANDLE file, std::atomic<int> *percent) {
         if (!write_new || !write_set_format_zip || !write_open || !write_header || !write_data ||
             !write_close || !write_free || !entry_new || !entry_free || !entry_copy_pathname_w ||
             !entry_set_size || !entry_set_filetype || !entry_set_perm)
@@ -58,6 +58,13 @@ struct Archive90 {
             return false;
         std::vector<char> buffer(1024 * 128);
         std::vector<std::wstring> names;
+        uint64_t total = 0, processed = 0;
+        if (percent)
+            for (const auto &entry : paths) {
+                if (!readable(entry))
+                    return false;
+                total += fs::file_size(entry);
+            }
         for (auto &path : paths) {
             if (!readable(path))
                 return false;
@@ -86,6 +93,9 @@ struct Archive90 {
                 if (!in.read(buffer.data(), n) || write_data(writer, buffer.data(), n) != intptr_t(n))
                     return false;
                 size -= n;
+                processed += n;
+                if (percent && total)
+                    percent->store(std::min(99, int(100. * processed / total)), std::memory_order_relaxed);
             }
         }
         return write_close(writer) == 0;
@@ -152,7 +162,7 @@ struct Archive90 {
             office ? L"Office · 文本摘录" : L"压缩包 · " + std::to_wstring(out.lines.size()) + L" 项预览";
     }
 };
-bool pack90(const std::vector<std::wstring> &paths, const std::wstring &dest) {
+bool pack90(const std::vector<std::wstring> &paths, const std::wstring &dest, std::atomic<int> *percent) {
     if (paths.empty())
         return false;
     HANDLE file =
@@ -162,7 +172,7 @@ bool pack90(const std::vector<std::wstring> &paths, const std::wstring &dest) {
     bool ok = false;
     try {
         Archive90 a;
-        ok = a.pack(paths, file);
+        ok = a.pack(paths, file, percent);
     } catch (...) {
     }
     CloseHandle(file);

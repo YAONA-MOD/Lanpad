@@ -43,6 +43,62 @@ Motion quickHeight;
 bool resizeAtRest = false;
 // 两栏共用同一块透明画布，输入时仅移动玻璃，不让窗口边缘追赶弹簧。
 static constexpr float quickCanvas = 1184.f;
+bool attached96 = false;
+Motion searchFocus96;
+float startWidth96 = 100, startHeight96 = 12;
+notch::Shape searchShape96(Box box, float v) const {
+    float u = clamp1(v);
+    float scale = max(.01f, r.unit * searchScale);
+    float factor = island ? island->scale / scale : 1.f;
+    float width = startWidth96, height = startHeight96;
+    if (!opening.to && island) {
+        auto target = island->shape(playing::clock());
+        width = target.half * 2;
+        height = target.height;
+    }
+    float half = min(568.f, lerp(width * factor * .5f, (box.right - box.left) * .5f, u + .36f * u * (1 - u)) +
+                                max(0.f, v - 1) * 85);
+    float h = lerp(height * factor, box.bottom - 58, u - .30f * u * (1 - u)) + max(0.f, v - 1) * 94;
+    float shoulder = min(h * .36f, lerp(6.f, 21.f, u));
+    return {quickCanvas * .5f, half, h, min(h - shoulder, lerp(9.f, 32.f, u)), shoulder, u};
+}
+void attachedLens96(const notch::Shape &b) {
+    auto &lens = r.liquid;
+    auto &surface = lens.attached;
+    auto density = min(r.unit * searchScale, r.software ? 1.f : 1.6f);
+    int width = int(ceil(quickCanvas * density)), height = int(ceil(864 * density));
+    if (!surface.art || int(surface.w) != width || int(surface.h) != height) {
+        surface = {};
+        lens.allocate(r.dc.Get(), surface, width, height);
+    }
+    array<float, 24> params = {b.cx,
+                               b.half,
+                               b.height,
+                               b.radius,
+                               b.shoulder,
+                               density,
+                               b.open,
+                               .84f,
+                               pointed.x - r.W / 2 + quickCanvas / 2,
+                               pointed.y - 58,
+                               .38f,
+                               .085f,
+                               0,
+                               0,
+                               0,
+                               1,
+                               .21f,
+                               .48f,
+                               .80f,
+                               0,
+                               .27f,
+                               .27f,
+                               .52f,
+                               0};
+    lens.finish();
+    lens.render(surface, params, -2);
+    lens.finish();
+}
 unsigned quickMoves = 0;
 void fitQuick(bool finalSize = false) {
     if (quick && !finalSize) {
@@ -65,9 +121,9 @@ void fitQuick(bool finalSize = false) {
     int w = int(quickCanvas * scale + .5f);
     int h = int((max(quickHeight.to, quickHeight.value(t)) +
                 (quickHeight.active(t) ? abs(quickHeight.from - quickHeight.to) * .1f : 0) + 6) * scale + .5f);
-    int y = b.top + int((r.H - 910) * r.unit * .43f);
+    int y = attached96 ? b.top : b.top + int((r.H - 910) * r.unit * .43f);
     int x = b.left + (b.right - b.left - w) / 2;
-    quickOffset = {(r.W - quickCanvas) * .5f, 32};
+    quickOffset = {(r.W - quickCanvas) * .5f, attached96 ? 58.f : 32.f};
     RECT current{};
     if (GetWindowRect(win, &current) && current.left == x && current.top == y &&
         current.right - x == w) {
@@ -170,7 +226,12 @@ void drawQuick() {
     b.top = 58;
     auto glass60 = b;
     glass60.right = outerSpot().right;
-    lens.draw(dc, lens.spot, glass60, 31, pointed, 0, 8, 1);
+    float v = reduced ? 1 : opening.value(t);
+    auto cap = searchShape96(glass60, v);
+    if (attached96)
+        attachedLens96(cap);
+    else
+        lens.draw(dc, lens.spot, glass60, 31, pointed, 0, 8, 1);
     if (actionOpen.to || actionOpen.active(t))
         lens.draw(dc, lens.fileLens, actionsBox(), 22, pointed, .4f, 7, 1);
     lens.finish();
@@ -179,15 +240,43 @@ void drawQuick() {
         dc->SetTransform(Mat::Translation(-quickOffset.x, -quickOffset.y) *
                          Mat::Scale(r.unit * searchScale, r.unit * searchScale));
     if (test && !win) {
-        dc->DrawBitmap(r.wall.Get(), RectF(0, 0, r.W, r.H));
+        dc->DrawBitmap(r.wall.Get(),
+                       RectF(quickOffset.x, quickOffset.y, r.W + quickOffset.x, r.H + quickOffset.y));
     }
-    float v = reduced ? 1 : opening.value(t);
     auto pivot = P{cx(), 99};
     Mat base;
     dc->GetTransform(&base);
-    dc->SetTransform(Mat::Scale(.94f + .06f * v, .94f + .06f * v, pivot) * Mat::Translation(0, 12 * (1 - v)) *
-                     base);
-    panelSurface(glass60, 31, 1, lens.spot.art);
+    bool layer96 = false;
+    Box focusBounds{};
+    if (attached96) {
+        float lensLeft = r.W * .5f - quickCanvas * .5f;
+        dc->DrawBitmap(lens.attached.art.Get(), RectF(lensLeft, 58, lensLeft + quickCanvas, 922));
+        if (v < .38f) {
+            r.end(1);
+            return;
+        }
+        float amount = smooth((v - .38f) / .62f);
+        if (!reduced && searchFocus96.active(t))
+            amount = min(amount, clamp1(searchFocus96.value(t)));
+        if (amount < .999f) {
+            focusBounds =
+                RectF(r.W * .5f - cap.half + 12, 58, r.W * .5f + cap.half - 12, 58 + cap.height - 12);
+            if (!reduced && amount > .015f) {
+                r.soften(5.2f * (1 - amount), RectF(lensLeft, 58, lensLeft + quickCanvas, 922),
+                         {r.W * .5f, 99}, .974f + .026f * amount);
+                dc->GetTransform(&base);
+            }
+            auto fade = LayerParameters1(focusBounds, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                         Mat::Identity(), amount);
+            dc->PushLayer(fade, nullptr);
+            layer96 = true;
+            dc->SetTransform(Mat::Translation(0, -16 * (1 - amount)) * base);
+        }
+    } else {
+        dc->SetTransform(Mat::Scale(.94f + .06f * v, .94f + .06f * v, pivot) *
+                         Mat::Translation(0, 12 * (1 - v)) * base);
+        panelSurface(glass60, 31, 1, lens.spot.art);
+    }
     r.symbol(0xe721, b.left + 43, 101, 26, .91f);
     float left = b.left + 77;
     if (query.empty() && composition.empty()) {
@@ -214,7 +303,11 @@ void drawQuick() {
         r.roundBox(toast, 14, 0x0f203a, .98f);
         r.caption(tip, cx(), b.bottom - 22, 440, 15, 1);
     }
-    r.end(clamp1(v));
+    if (layer96) {
+        dc->PopLayer();
+        r.resolveSoft(focusBounds);
+    }
+    r.end(attached96 ? 1.f : clamp1(v));
 }
 void quickAction(UINT vk, int n) {
     if (n < 0 || n >= int(results.size()))

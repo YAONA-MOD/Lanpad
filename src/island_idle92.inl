@@ -17,7 +17,7 @@ static LRESULT CALLBACK gripProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             auto at = playing::clock();
             self->movePointer({p.x / self->scale, p.y / self->scale}, at);
             if (msg == WM_LBUTTONDOWN)
-                self->expand(true, at);
+                self->requestSearch();
             return 0;
         }
         case WM_CLOSE:
@@ -77,7 +77,8 @@ bool prepareGrip() {
     return gripReady;
 }
 bool resting(double at) const {
-    return !track.available && !insideIsland && !flow.to && !dragging() && !animated(at);
+    return !activityMotion.to && !alertMotion.to && !track.available && !insideIsland && !flow.to &&
+           !dragging() && !animated(at);
 }
 void revealPlayer(double at) {
     if (!IsWindowVisible(window))

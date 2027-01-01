@@ -180,6 +180,11 @@ struct Pad {
             flying.clear();
         }
         float dest = enter ? 1.f : 0.f;
+        if (attached96 && quick && !reduced) {
+            if (enter && opening.value(t) <= .001f)
+                searchFocus96.set(0);
+            animate(searchFocus96, dest, enter ? .205f : .125f, 2);
+        }
         bool launching = !enter && !flying.empty() && !reduced;
         animate(opening, dest, enter ? OpenTime : launching ? .32f : .29f, enter ? 0 : launching ? 2 : 1);
         for (int i = 0; i < 5; i++) {
@@ -2001,6 +2006,12 @@ struct Pad {
         if (!GetMonitorInfoW(activeScreen, &mi))
             return;
         auto b = mi.rcMonitor;
+        attached96 = compact && islandOn90 && island && (mi.dwFlags & MONITORINFOF_PRIMARY);
+        if (attached96) {
+            auto docked = island->shape(playing::clock());
+            startWidth96 = 2 * docked.half;
+            startHeight96 = docked.height;
+        }
         UINT w = b.right - b.left, h = b.bottom - b.top;
         if (!r.dc || w != r.width || h != r.height || lastScreen != activeScreen) {
             r = Renderer{};
@@ -2009,6 +2020,10 @@ struct Pad {
             restoreBackground();
             finishTiles(move(firstTiles));
         }
+        if (quick && r.systemBlur)
+            r.wallpaper(1);
+        else if (!quick && wallStyle() == 3 && !r.systemBlur)
+            r.wallpaper(3);
         t = now();
         if (!visible) {
             reset();
@@ -2113,6 +2128,10 @@ struct Pad {
                      GET_Y_LPARAM(l) / (r.unit*(quick?searchScale:1.f)) + ui.offset.y + quickOffset.y};
         };
         switch (msg) {
+        case notch::SearchRequest:
+            if (island && islandOn90 && !menu && !visible)
+                show(true);
+            return 0;
         case glass::Done:
             loadQuality();
             needsLayer = true;
@@ -2178,6 +2197,10 @@ struct Pad {
                 auto b = outerSpot();
                 b.top = 58;
                 b.bottom = max(324.f, quickHeight.value(t));
+                if (attached96) {
+                    auto cap = searchShape96(b, reduced ? 1.f : opening.value(t));
+                    return cap.contains({pt.x / scale, pt.y / scale}) ? HTCLIENT : HTTRANSPARENT;
+                }
                 return inside(b, p) ? HTCLIENT : HTTRANSPARENT;
             }
             if (desktopBar) {
@@ -2206,7 +2229,7 @@ struct Pad {
             }
             if (r.dc && (w == SPI_SETDESKWALLPAPER || opt[LinkDesktop])) {
                 r.walls.clear();
-                r.wallpaper(desktopBar && wallStyle() == 3 ? 1 : wallStyle());
+                r.wallpaper((desktopBar || quick) && wallStyle() == 3 ? 1 : wallStyle());
             }
             prefs(false);
             invalidateLayer();
@@ -2299,7 +2322,14 @@ struct Pad {
             return 0;
         case WM_CLIPBOARDUPDATE: captureClip90(); return 0;
         case WM_TIMER:
-            if(w==104){ KillTimer(win,104); timer90=0; MessageBeep(MB_OK); return 0; }
+            if (w == 104) {
+                KillTimer(win, 104);
+                timer90 = 0;
+                if (island && island->visible)
+                    island->flash({0xe73e, L"专注结束", L"25 分钟", 1, 0x74ebb4}, playing::clock());
+                MessageBeep(MB_OK);
+                return 0;
+            }
             if(w==103){finishExtension90();return 0;}
             if(w==101){restore90(); return 0;}
             if(w==102){finishShelf90();return 0;}
@@ -2382,7 +2412,7 @@ struct Pad {
                 if (opt[Schedule] && daytime != wallStyle()) {
                     daytime = wallStyle();
                     if (r.dc) {
-                        r.wallpaper(daytime);
+                        r.wallpaper((desktopBar || quick) && daytime == 3 ? 1 : daytime);
                         invalidateLayer();
                     }
                 }
@@ -3435,6 +3465,16 @@ int run(HINSTANCE instance, wstring args) {
             throw E_FAIL;
         report << "Standalone window shrank to " << smallRect.bottom << " px" << endl;
 #include "quick_check77.inl"
+        pad.attached96 = true;
+        pad.fitQuick(true);
+        RECT topSearch{};
+        GetWindowRect(win, &topSearch);
+        MONITORINFO primary = {sizeof(primary)};
+        if (!GetMonitorInfoW(pad.activeScreen, &primary) || topSearch.top != primary.rcMonitor.top)
+            throw E_FAIL;
+        report << "Top-attached search" << endl;
+#include "quick_check77.inl"
+        pad.attached96 = false;
         pad.visible = false;
         pad.test = true;
         pad.quick = false;
@@ -3580,6 +3620,7 @@ int run(HINSTANCE instance, wstring args) {
             pad.visible = false;
             if(pad.files60)pad.files60->foreground=false;
             pad.quick = false;
+            pad.attached96 = false;
             pad.quickOffset = {};
             pad.closeChrome(true);
             pad.clearThumb();pad.cancelFiles();
@@ -3590,6 +3631,7 @@ int run(HINSTANCE instance, wstring args) {
             pad.scheduleBar();
             pad.queueIcons();
         }
+        pad.islandWork96();
         bool islandAnimating = pad.island && pad.island->pump(
             pad.visible, pad.reduced, pad.r.gpu ? pad.r.gpu.Get() : pad.parked.Get(),
             pad.r.gpu ? pad.r.software : pad.programs.software);

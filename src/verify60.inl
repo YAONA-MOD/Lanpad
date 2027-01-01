@@ -50,6 +50,15 @@
         u.artShow.set(1);
         shot(L"gallery60.png");
         shot(L"gallery66.png");
+        auto previousOffset = u.quickOffset;
+        u.attached96 = true;
+        u.quickOffset = {0, 58};
+        shot(L"island-gallery.png");
+        auto wide = u.searchShape96(u.outerSpot(), 1);
+        expect(wide.half == 560 && wide.height == u.spotBox().bottom - 58 && u.sidePanel(),
+               "island search expanded with picture preview");
+        u.attached96 = false;
+        u.quickOffset = previousOffset;
         u.layout66 = 2;
         shot(L"flow66.png");
         u.choose66(3, false);

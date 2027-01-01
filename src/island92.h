@@ -2,13 +2,20 @@
 #include <sstream>
 #include <cmath>
 #include <cwchar>
+#include "agenda95.h"
 namespace notch {
 
 struct Shape {
     float cx, half, height, radius, shoulder, open;
+    float inset = 0; // A detached activity floats just below the bezel.
     float span(float y) const {
+        y -= inset;
         if (y < 0 || y >= height)
             return 0;
+        if (inset > 0) {
+            float dy = y - radius;
+            return half - radius + sqrtf(max(0.f, radius * radius - dy * dy));
+        }
         if (y < shoulder)
             return half + shoulder - sqrtf(max(0.f, y * (2 * shoulder - y)));
         if (y <= height - radius)
@@ -16,10 +23,10 @@ struct Shape {
         float d = clamp1((y - height + radius) / radius);
         return half - radius + radius * powf(max(0.f, 1 - powf(d, 2.5f)), .4f);
     }
-    bool contains(P p) const { return p.y >= 0 && p.y < height && abs(p.x - cx) < span(p.y); }
+    bool contains(P p) const { return abs(p.x - cx) < span(p.y); }
     HRGN region(float scale) const {
         // Merge equal adjacent spans before creating one native input/blur region.
-        int rows = int(ceilf(height * scale));
+        int rows = int(ceilf((height + inset) * scale));
         vector<DWORD> buffer((sizeof(RGNDATAHEADER) + sizeof(RECT) * rows + 3) / 4);
         auto data = reinterpret_cast<RGNDATA *>(buffer.data());
         auto &head = data->rdh;
@@ -27,8 +34,8 @@ struct Shape {
         head.iType = RDH_RECTANGLES;
         head.rcBound = {LONG(cx * scale), 0, LONG(cx * scale), rows};
         auto rects = reinterpret_cast<RECT *>(data->Buffer);
-        for (int y = 0; y < rows; y++) {
-            float w = span(min(height - .01f, (y + .5f) / scale));
+        for (int y = int(ceilf(inset * scale)); y < rows; y++) {
+            float w = span(min(height + inset - .01f, (y + .5f) / scale));
             LONG left = lroundf((cx - w) * scale), right = lroundf((cx + w) * scale);
             if (head.nCount && rects[head.nCount - 1].left == left && rects[head.nCount - 1].right == right)
                 rects[head.nCount - 1].bottom = y + 1;
@@ -144,17 +151,22 @@ struct Cover {
 };
 struct Island : enable_shared_from_this<Island> {
     static constexpr int canvasW = 494, canvasH = 270;
-    static constexpr float cx = canvasW / 2.f;
+    static constexpr float cx = canvasW / 2.f, compactWidth = 116.f;
     HWND window = nullptr;
-    bool reduced = false, insideIsland = false, visible = false, glass = false, dirty = false, dialog = false;
+    bool reduced = false, insideIsland = false, visible = false, dirty = false, dialog = false;
     bool unavailable = false, forceCPU = false;
     float scale = 1;
     Motion lightX, lightY;
-    Island() { lightX.set(cx); }
+    Island() {
+        lightX.set(cx);
+        dayMotion.set(1);
+        transition.set(1);
+    }
     RECT bounds{};
     Shape last{};
     unique_ptr<Renderer> renderer;
-    LensPass::Surface lens;
+    LensPass::Surface lens, badgeLens;
+    Shape lastBadge{};
     unique_ptr<playing::Controller> source;
     playing::Track track, old;
     Cover cover, prior;
@@ -163,7 +175,28 @@ struct Island : enable_shared_from_this<Island> {
     double enterAt = 0, leaveAt = 0, toastUntil = 0, seekUntil = 0, lastDraw = 0;
     double dragTime = 0, seekTime = 0;
     int direction = 1, nextDirection = 1;
-    enum Hit { Outside, Body, Previous, Toggle, Next, Progress, Words, Output, CoverArt };
+    enum Hit {
+        Outside,
+        Body,
+        Previous,
+        Toggle,
+        Next,
+        Progress,
+        Words,
+        Output,
+        CoverArt,
+        Search,
+        Calendar,
+        Add,
+        WeekBack,
+        WeekNext,
+        Today,
+        Day0,
+        Day6 = Day0 + 6,
+        Row0,
+        Row5 = Row0 + 5,
+        Badge
+    };
     Hit down = Outside, hot = Outside, pressed = Outside;
     wstring tip;
     Lyrics lyrics;
@@ -179,10 +212,16 @@ struct Island : enable_shared_from_this<Island> {
             m.go(goal, at, duration, kind);
         dirty = true;
     }
+#include "activities96.inl"
     void expand(bool on, double at) {
         enterAt = leaveAt = 0;
-        if (!on)
+        if (!on) {
             hot = Outside;
+            if (calendarTab) {
+                calendarTab = false;
+                go(agendaMotion, 0, at, .25f, 2);
+            }
+        }
         flow.bounce = 1.015f;
         flow.damping = .99f;
         go(flow, float(on), at, on ? .408f : .318f, on ? 4 : 3);
@@ -192,12 +231,18 @@ struct Island : enable_shared_from_this<Island> {
         float t = clamp(flow.value(at), -.024f, 1.075f), a = clamp1(media.value(at));
         float m = smooth(a), look = clamp1(hover.value(at));
         float x = t + .25f * t * (1 - t), y = t - .26f * t * (1 - t);
-        float w = lerp(100.f, 164.f, m), h = lerp(12.f, 38.f, m);
+        float w = lerp(100.f, compactWidth, m), h = lerp(12.f, 38.f, m);
         float stretch = look * (1 - clamp1(t));
-        w = lerp(w, lerp(230.f, 382.f, m), x) + stretch * 10;
-        h = lerp(h, lerp(62.f, 198.f + 32.f * lyricsOpen.value(at), m), y) + stretch * 3;
-        float shoulder = min(h * .36f, lerp(lerp(5.f, 12.f, m), 22.f, clamp1(t)));
-        float radius = min(h - shoulder, lerp(lerp(9.f, 20.f, m), 35.f, clamp1(t)));
+        float task = live(at) * (1 - m), alerted = banner(at);
+        w = lerp(lerp(w, 202.f, task), alertWidth(at), alerted);
+        h = lerp(lerp(h, 42.f, task), 46.f, alerted);
+        float body = contentHeight(at);
+        w = lerp(w, 382.f, x) + stretch * 10;
+        h = lerp(h, body + 33 * footer(at), y) + stretch * 3;
+        h = min(h, canvasH - 1.f);
+        float weight = max({m, task, alerted});
+        float shoulder = min(h * .36f, lerp(lerp(5.f, 11.f, weight), 22.f, clamp1(t)));
+        float radius = min(h - shoulder, lerp(lerp(9.f, 20.f, weight), 35.f, clamp1(t)));
         return {cx, w * .5f, h, radius, shoulder, clamp1(t)};
     }
     void message(wstring text, double at) {
@@ -207,6 +252,12 @@ struct Island : enable_shared_from_this<Island> {
     }
     void receive(const playing::Snapshot &s, double at) {
         auto &next = s.track;
+        if (visible && !track.device.empty() && !next.device.empty() && next.device != track.device)
+            flash({0xe7f6, next.device, L"已切换"}, at);
+        if (!next.available) {
+            calendarTab = false;
+            go(agendaMotion, 0, at, .25f, 2);
+        }
         if (dragging() && !next.seek) {
             cancel(at);
             if (!insideIsland)
@@ -265,10 +316,21 @@ struct Island : enable_shared_from_this<Island> {
     static constexpr float lineY = 103, halfBar = 165;
     Hit hit(P p, double at) const {
         auto b = shape(at);
+        auto badge = satellite(at);
+        if (badge.open > .32f && badge.contains(p))
+            return Badge;
         if (!b.contains(p))
             return Outside;
-        if (!track.available || b.open < .91f || !flow.to || media.value(at) < .92f)
+        if (b.open < .91f || !flow.to)
             return Body;
+        if (footerOpacity(b, at) > .7f && p.y > b.height - 43)
+            return Badge;
+        if (calendar())
+            return calendarHit(p);
+        if (media.value(at) < .92f)
+            return Body;
+        if (p.x > cx + 124 && p.y < 84)
+            return Calendar;
         float x = p.x - cx;
         if (abs(p.y - lineY) <= 13 && abs(x) <= halfBar + 6 && track.seek)
             return Progress;
@@ -339,10 +401,14 @@ struct Island : enable_shared_from_this<Island> {
         dirty = true;
     }
     bool tick(double at) {
-        if (enterAt && at >= enterAt && insideIsland)
+        if (enterAt && at >= enterAt && insideIsland && down == Outside)
             expand(true, at);
         if (leaveAt && at >= leaveAt && !insideIsland && down == Outside && !dialog)
             expand(false, at);
+        if (alertUntil && at >= alertUntil) {
+            alertUntil = 0;
+            go(alertMotion, 0, at, .285f, 3);
+        }
         if (toastUntil && at >= toastUntil) {
             toastUntil = 0;
             go(toast, 0, at, .18f, 2);
@@ -367,11 +433,12 @@ struct Island : enable_shared_from_this<Island> {
             old = {};
             prior = {};
         }
-        return dirty || (flow.to && track.playing && at - lastDraw > .05);
+        return dirty || (flow.to && !calendar() && track.playing && at - lastDraw > .05);
     }
     bool interacting(double at) const {
         for (auto m : {&flow, &media, &hover, &transition, &press, &play, &emphasis, &seekLift, &lyricsOpen,
-                       &toast, &lyricFade, &lightX, &lightY})
+                       &toast, &lyricFade, &lightX, &lightY, &alertMotion, &activityMotion, &levelMotion,
+                       &agendaMotion, &dayMotion, &alertSize})
             if (m->active(at))
                 return true;
         return false;
@@ -379,6 +446,7 @@ struct Island : enable_shared_from_this<Island> {
     bool animated(double at) const {
         return interacting(at) || any_of(levels.begin(), levels.end(), [&](auto &m) { return m.active(at); });
     }
+#include "island_paint96.inl"
 #include "island_paint92.inl"
 #include "island_idle92.inl"
 #include "island_window92.inl"

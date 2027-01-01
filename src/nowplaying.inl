@@ -13,6 +13,12 @@ struct Mailbox {
     HWND sink = nullptr;
     bool dirty = true, metadata = true, visible = false, meter = false, stop = false, pending = false;
     Snapshot last;
+    bool changedDevice = false;
+    void alert(UINT event, WPARAM value, LPARAM extra = 0) {
+        std::lock_guard guard(lock);
+        if (!stop && visible && sink)
+            PostMessageW(sink, event, value, extra);
+    }
     struct Command {
         Action op;
         uint64_t revision;
@@ -41,25 +47,93 @@ template <typename Job> auto result(Job async) {
     return async.GetResults();
 }
 
+// Listen to system changes without opening a playback or microphone stream.
+struct AudioEvents final
+    : Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+                                   IMMNotificationClient, IAudioEndpointVolumeCallback> {
+    std::weak_ptr<Mailbox> inbox;
+    HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA n) override {
+        if (n)
+            if (auto box = inbox.lock())
+                box->alert(Volume, unsigned(n->fMasterVolume * 100 + .5f), n->bMuted);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+        if (flow == eRender && role == eMultimedia)
+            if (auto box = inbox.lock()) {
+                std::lock_guard guard(box->lock);
+                box->changedDevice = box->dirty = true;
+                box->ready.notify_one();
+            }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+};
 struct Output {
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> devices;
     Microsoft::WRL::ComPtr<IAudioMeterInformation> meter;
+    Microsoft::WRL::ComPtr<IAudioEndpointVolume> volume;
+    Microsoft::WRL::ComPtr<AudioEvents> events;
+    using Notifications = winrt::Windows::UI::Notifications::ToastNotificationManagerForUser;
+    Notifications::NotificationModeChanged_revoker quiet;
+    explicit Output(const std::shared_ptr<Mailbox> &mail) {
+        events = Microsoft::WRL::Make<AudioEvents>();
+        events->inbox = mail;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                       IID_PPV_ARGS(&devices))))
+            devices->RegisterEndpointNotificationCallback(events.Get());
+        try {
+            using namespace winrt::Windows::UI::Notifications;
+            auto api = ToastNotificationManager::GetDefault();
+            if (api)
+                quiet = api.NotificationModeChanged(
+                    winrt::auto_revoke, [weak = events->inbox](auto const &sender, auto const &) noexcept {
+                        try {
+                            if (auto b = weak.lock())
+                                b->alert(Quiet,
+                                         sender.NotificationMode() != ToastNotificationMode::Unrestricted);
+                        } catch (...) {
+                        }
+                    });
+        } catch (...) {
+        }
+    }
+    void detach() {
+        if (volume)
+            volume->UnregisterControlChangeNotify(events.Get());
+        volume.Reset();
+        meter.Reset();
+        id.clear();
+    }
+    ~Output() {
+        detach();
+        if (devices)
+            devices->UnregisterEndpointNotificationCallback(events.Get());
+    }
     std::wstring name, id;
     double checkAt = 0;
-    void refresh(bool active) {
-        if (!active) {
+    void refresh(bool active, bool peaks, bool reset) {
+        if (reset)
+            checkAt = 0;
+        if (!peaks)
             meter.Reset();
+        if (!devices)
+            return;
+        if (!active) {
+            detach();
+            checkAt = 0;
             return;
         }
         if (clock() < checkAt)
             return;
         checkAt = clock() + 2.;
-        if (!devices && FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
-                                                IID_PPV_ARGS(&devices))))
-            return;
+
         Microsoft::WRL::ComPtr<IMMDevice> device;
         if (FAILED(devices->GetDefaultAudioEndpoint(eRender, eMultimedia, &device))) {
-            meter.Reset();
+            detach();
             name.clear();
             id.clear();
             return;
@@ -69,8 +143,16 @@ struct Output {
             return;
         std::wstring key = p;
         CoTaskMemFree(p);
-        if (key == id && meter)
+        if (key == id && volume) {
+            if (peaks && !meter)
+                device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_INPROC_SERVER, nullptr,
+                                 reinterpret_cast<void **>(meter.GetAddressOf()));
             return;
+        }
+        detach();
+        if (SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
+                                       reinterpret_cast<void **>(volume.GetAddressOf()))))
+            volume->RegisterControlChangeNotify(events.Get());
         name.clear();
         id = key;
         Microsoft::WRL::ComPtr<IPropertyStore> props;
@@ -81,8 +163,9 @@ struct Output {
             PropVariantClear(&v);
         }
         meter.Reset();
-        device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_INPROC_SERVER, nullptr,
-                         reinterpret_cast<void **>(meter.GetAddressOf()));
+        if (peaks)
+            device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_INPROC_SERVER, nullptr,
+                             reinterpret_cast<void **>(meter.GetAddressOf()));
     }
     float peak() {
         float amount = 0;
@@ -153,22 +236,21 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
                 box->signal(reload);
         };
     };
-    auto manager = result(Manager::RequestAsync());
-    if (!manager)
-        throw E_FAIL;
-    auto current = manager.CurrentSessionChanged(winrt::auto_revoke, notify(true));
-    auto sessions = manager.SessionsChanged(winrt::auto_revoke, notify(true));
+    // A temporarily unavailable media session must not disable system volume events.
+    Manager manager{nullptr};
+    Manager::CurrentSessionChanged_revoker current;
+    Manager::SessionsChanged_revoker sessions;
     Session session{nullptr};
     Session::MediaPropertiesChanged_revoker meta;
     Session::TimelinePropertiesChanged_revoker time;
     Session::PlaybackInfoChanged_revoker state;
     uint64_t serial = 0;
     double origin = 0, nextRead = 0;
-    Output output;
+    Output output(box);
     Snapshot snap;
     auto &track = snap.track;
     for (;;) {
-        bool visible = false, meter = false, reload = false, changed = false;
+        bool visible = false, meter = false, reload = false, changed = false, deviceChanged = false;
         std::deque<Mailbox::Command> commands;
         {
             std::unique_lock hold(box->lock);
@@ -185,12 +267,21 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
             meter = box->meter;
             reload = std::exchange(box->metadata, false);
             changed = std::exchange(box->dirty, false);
+            deviceChanged = std::exchange(box->changedDevice, false);
             commands.swap(box->commands);
         }
         snap.failed = false;
         if (changed || !commands.empty() || snap.unavailable || clock() >= nextRead)
             try {
                 nextRead = clock() + 3.;
+                if (!manager) {
+                    auto handle = result(Manager::RequestAsync());
+                    if (!handle)
+                        throw E_FAIL;
+                    current = handle.CurrentSessionChanged(winrt::auto_revoke, notify(true));
+                    sessions = handle.SessionsChanged(winrt::auto_revoke, notify(true));
+                    manager = std::move(handle);
+                }
                 auto chosen = manager.GetCurrentSession();
                 if (chosen != session) {
                     meta.revoke();
@@ -283,7 +374,7 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
                 }
                 changed = true;
             }
-        output.refresh(visible && track.available);
+        output.refresh(visible, meter && track.playing, deviceChanged);
         if (output.name != track.device) {
             track.device = output.name;
             changed = true;

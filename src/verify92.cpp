@@ -143,6 +143,100 @@ static int verify(bool film) {
         meter.movePointer({x + 5, 2}, 1.25);
         expect(meter.lightX.value(1.26) < x + 5 && meter.interacting(1.26),
                "highlight smooths independently of input");
+        Island events;
+        events.eventVolume(68, false, 0);
+        expect(events.alert.value == L"68%" && events.levelMotion.to > .67f && events.shape(.5).height == 46,
+               "volume level and banner");
+        events.eventVolume(68, false, 1);
+        events.tick(2.1);
+        expect(!events.alertMotion.to && events.resting(2.6), "duplicate volume does not prolong alert");
+        SYSTEM_POWER_STATUS off{}, on{};
+        off.BatteryLifePercent = 21;
+        on.ACLineStatus = 1;
+        on.BatteryLifePercent = 20;
+        on.BatteryFlag = 8;
+        events.battery = off;
+        off.BatteryLifePercent = 20;
+        events.powerChanged(off, 3);
+        expect(events.alert.title == L"电量较低", "low battery crosses threshold");
+        events.powerChanged(on, 4);
+        expect(events.alert.title == L"正在充电", "AC charging");
+        events.tick(6.5);
+        expect(notch::timeInput(L"9:30") == 570 && notch::timeInput(L"23:59") == 1439 &&
+                   notch::timeInput(L"") == -1 && notch::timeInput(L"24:00") == -2 &&
+                   notch::timeInput(L"9:6x") == -2,
+               "calendar time validation");
+        auto &a = events.agenda;
+        auto file = dir / (L"agenda-" + to_wstring(GetCurrentProcessId()) + L"-" +
+                           to_wstring(GetTickCount64()) + L".tsv");
+        a.load(file);
+        notch::Item meeting{a.today, 13 * 60, L"体验评审"};
+        expect(a.store(-1, {a.today, -1, L"整理照片"}) && a.store(-1, meeting) &&
+                   !a.store(-1, {a.today, 1500, L"无效"}),
+               "add local meeting and task");
+        a.load(file);
+        expect(a.at(0) == 0 && a.at(1) == 1 && a.items[0].title == meeting.title && a.items[1].minute == -1,
+               "calendar storage round trip and sort");
+        if (a.countDay() == 2) {
+            auto stamp = meeting.when();
+            events.calendarTick(stamp - 310, 7);
+            events.calendarTick(stamp - 250, 7.1);
+            expect(events.active.title == meeting.title && a.items[0].reminded == 0,
+                   "meeting live activity, hidden reminder deferred");
+            events.visible = true;
+            events.calendarTick(stamp - 240, 8);
+            events.calendarTick(stamp - 230, 9);
+            expect(a.items[0].reminded == 1 && events.alertUntil < 10.1 && events.alert.value == L"13:00",
+                   "five minute reminder once");
+            events.calendarTick(stamp, 11);
+            events.calendarTick(stamp + 1, 12);
+            expect(a.items[0].reminded == 2 && events.alertUntil < 13.1 && events.alertUntil > 13,
+                   "start reminder once");
+            auto done = a.items[1];
+            done.done = true;
+            expect(a.store(1, done) && a.store(0, meeting, true), "complete task and delete meeting");
+            a.load(file);
+            expect(a.items.size() == 1 && a.items[0].done, "task completion persisted");
+        }
+        fs::remove(file);
+        Island overlap;
+        overlap.eventVolume(32, false, 0);
+        overlap.expand(true, 1.94);
+        bool separated = true;
+        for (int i = 0; i < 96; i++) {
+            double t = 1.94 + i / 165.;
+            overlap.tick(t);
+            auto cap = overlap.shape(t);
+            if (overlap.footerOpacity(cap, t) > 0 && cap.height - 44 < 200)
+                separated = false;
+        }
+        expect(separated, "calendar and retreating volume never share the last row");
+        Island split;
+        split.receive(sample, 0);
+        split.work = {0xe896, L"下载更新", L"68%", .68f};
+        split.focusTime = {0xe916, L"专注计时", L"12:34", .5f};
+        split.updateActivity(1);
+        auto satellite = split.satellite(1.5);
+        P badge{satellite.cx, 18};
+        expect(split.hit(badge, 1.5) == Island::Badge &&
+                   split.hit({x + Island::compactWidth / 2 + 5, 18}, 1.5) == Island::Outside,
+               "satellite and gap hit testing");
+        split.pointerDown(badge, 1.5);
+        split.tick(1.7);
+        expect(!split.flow.to, "press holds satellite in place");
+        split.pointerUp(badge, 1.71);
+        expect(split.flow.to && split.insideIsland && split.satellite(2.2).open == 0,
+               "satellite merges into footer");
+        split.click(Island::Badge, 2.25);
+        expect(split.active.title == split.focusTime.title, "cycle running activities");
+        split.click(Island::Calendar, 2.4);
+        expect(split.calendar() && split.hit({x + 150, 31}, 2.95) == Island::Search &&
+                   split.hit({x + 104, 31}, 2.95) == Island::Add,
+               "music to calendar controls");
+        split.click(Island::WeekNext, 3);
+        expect(split.agenda.selected == split.agenda.today + chrono::days(7), "calendar next week");
+        split.click(Island::Today, 3.2);
+        expect(split.agenda.today == split.agenda.selected, "return to today");
         auto base = commit();
         Island test;
         expect(test.create(false), "hidden Win32 popup");
@@ -153,12 +247,17 @@ static int verify(bool film) {
         expect(cold.top == 0 && abs(cold.left + cold.right - GetSystemMetrics(SM_CXSCREEN)) <= 1,
                "idle grip centered on top edge");
         cout << "Hidden idle grip private commit increment, MiB: " << commit() - base << endl;
+        test.owner = test.window;
+        test.click(Island::Search, 0);
+        MSG request{};
+        expect(!!PeekMessageW(&request, test.window, notch::SearchRequest, notch::SearchRequest, PM_REMOVE),
+               "post global search request");
+        test.owner = nullptr;
         test.createSurface();
         test.paint(0);
         RECT initialRect{};
         GetWindowRect(test.window, &initialRect);
-        cout << "Hidden popup private commit increment, MiB: " << commit() - base
-             << " system backdrop HRESULT success: " << test.glass << endl;
+        cout << "Hidden popup private commit increment, MiB: " << commit() - base << endl;
         expect(!test.tick(2) && !test.animated(2), "idle drawing stops");
         test.receive(sample, 0);
         test.expand(true, 0);
@@ -200,7 +299,6 @@ static int verify(bool film) {
     s.scale = 2;
     s.transition.set(1);
     s.createSurface();
-    s.glass = true;
     auto &r = *s.renderer;
     vector<uint32_t> bg(r.width * r.height);
     for (unsigned i = 0; i < r.height; ++i)
@@ -220,9 +318,24 @@ static int verify(bool film) {
         else
             r.png(dir / name);
     };
+    auto agendaDemo = [&] {
+        auto day = s.agenda.today;
+        s.agenda.items = {{day, 570, L"产品设计评审"},
+                          {day, 870, L"和团队过一遍新动效"},
+                          {day, -1, L"整理预览素材", true},
+                          {day + chrono::days(1), 640, L"拍摄产品视频"}};
+    };
+    auto progress = [&](int n, double at) {
+        s.work = {0xe896, L"下载更新", to_wstring(n) + L"%", float(n) / 100.f};
+        s.updateActivity(at);
+    };
     if (film) {
-        for (int i = 0; i < 354; i++) {
-            double at = i / 60.;
+        agendaDemo();
+        for (int f = 0; f < 942; f++) {
+            double at = f / 60.;
+            int i = f < 266 ? f : (f < 398 ? -1 : f - 132);
+            if (f == 266 || f == 342)
+                s.click(Island::Calendar, at);
             if (i == 18)
                 s.receive(sample, at);
             if (i == 76)
@@ -257,7 +370,27 @@ static int verify(bool film) {
                 s.movePointer({x + 20, 86}, at);
             if (i == 282)
                 s.leave(at);
-            if (i >= 18 && i % 3 == 0) {
+            if (i >= 330 && i <= 420)
+                progress(32 + 68 * (i - 330) / 90, at);
+            if (i == 436) {
+                s.work = {};
+                s.updateActivity(at);
+            }
+            if (i == 468)
+                s.eventVolume(48, false, at);
+            if (i >= 492 && i <= 514)
+                s.eventVolume(48 + i - 492, false, at);
+            if (i == 563)
+                s.receive({}, at);
+            if (i == 603)
+                s.movePointer({x, 1}, at);
+            if (i == 683)
+                s.chooseDay(s.agenda.today + chrono::days(1), at);
+            if (i == 728)
+                s.chooseDay(s.agenda.today, at);
+            if (i == 765)
+                s.leave(at);
+            if (i >= 18 && i < 563 && i % 3 == 0) {
                 for (int j = 0; j < 6; ++j)
                     sample.levels[j] = .16f + .76f * powf(sinf(i * .107f - j * .62f), 2);
                 s.receive(sample, at);
@@ -291,20 +424,158 @@ static int verify(bool film) {
     track.duration = 0;
     s.receive(sample, 4.6);
     frame(5.2, L"island-no-art.png");
+    s.leave(5.3);
+    s.flow.set(0);
+    s.receive({}, 5.4);
+    agendaDemo();
+    s.expand(true, 6);
+    frame(6.6, L"island-calendar.png");
+    s.flow.set(0);
+    s.eventVolume(68, false, 6.7);
+    frame(7.2, L"island-alert.png");
+    s.tick(8.8);
+    track.title = L"雾起时";
+    track.playing = true;
+    track.art = make_shared<preview::Image>(move(second));
+    track.duration = 244;
+    track.seek = true;
+    s.receive(sample, 9);
+    progress(68, 9.2);
+    frame(9.7, L"island-split.png");
+    s.expand(true, 10);
+    frame(10.6, L"island-footer.png");
+    track.title = L"下一站 · 天光";
+    ++track.revision;
+    s.receive(sample, 11);
+    frame(11.13, L"island-refocus.png");
+    expect(r.soft.texture && !r.soft.drawing, "local blur during a track change");
+    frame(11.52, L"island-clear.png");
+    expect(!r.soft.texture, "sharp at rest, intermediate surface released");
+    s.click(Island::Calendar, 12);
+    frame(12.11, L"island-calendar-transition.png");
+    expect(!r.soft.drawing && r.soft.texture, "music to calendar refocus");
+    s.reduced = true;
+    s.click(Island::Calendar, 12.13);
+    frame(12.14, L"island-reduced.png");
+    expect(!r.soft.texture, "no blur with reduced motion");
     wallpaper.Reset();
     s.freeSurface();
     s.createSurface(true);
-    s.paint(6);
+    s.reduced = false;
+    s.click(Island::Calendar, 13);
+    s.paint(13.12);
+    expect(s.renderer->soft.texture && !s.renderer->soft.drawing, "WARP content transition");
+    s.paint(13.6);
     s.renderer->png(dir / L"island-cpu.png");
     expect(s.renderer->software, "WARP fallback rendered");
     return failed ? 1 : 0;
+}
+// Opt-in only. A hidden HWND or an offscreen texture cannot detect a backdrop
+// leaking outside the island at the desktop compositor. Read a few pixels on
+// our own solid test panel and check input routing at the same coordinates.
+static int verifyDesktop(bool software) {
+    Island island;
+    if (!island.create(false))
+        return 2;
+    KillTimer(island.window, 1);
+    island.createSurface(software);
+    const int w = island.bounds.right - island.bounds.left, h = island.bounds.bottom - island.bounds.top;
+    POINT mouse{};
+    GetCursorPos(&mouse);
+    int x = mouse.x < GetSystemMetrics(SM_CXSCREEN) / 2 ? GetSystemMetrics(SM_CXSCREEN) - w : 0;
+    WNDCLASSW wc{};
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.lpszClassName = L"Lanpad.VerifyIslandBackground";
+    wc.hbrBackground = CreateSolidBrush(RGB(34, 156, 216));
+    if (!RegisterClassW(&wc))
+        return 2;
+    auto panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, wc.lpszClassName, L"",
+                                 WS_POPUP, x, 0, w, h, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!panel)
+        return 2;
+    SetWindowPos(panel, HWND_TOPMOST, x, 0, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    UpdateWindow(panel);
+    auto settle = [] {
+        for (int i = 0; i < 3; ++i) {
+            MSG msg{};
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            DwmFlush();
+            Sleep(12);
+        }
+    };
+    settle();
+    auto pixel = [](POINT p) {
+        auto dc = GetDC(nullptr);
+        auto result = GetPixel(dc, p.x, p.y);
+        ReleaseDC(nullptr, dc);
+        return result;
+    };
+    POINT center{x + w / 2, 6};
+    auto background = pixel(center);
+    int failures = 0;
+    auto inspect = [&](const char *name, float open, bool media) {
+        island.flow.set(open);
+        island.track.available = media;
+        island.media.set(float(media));
+        island.updateRegion(1);
+        island.paint(1);
+        if (!IsWindowVisible(island.window))
+            SetWindowPos(island.window, HWND_TOPMOST, x, 0, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        settle();
+        int below = int(ceilf(island.shape(1).height * island.scale)) + 5;
+        bool clear = background != CLR_INVALID, clickThrough = true;
+        for (auto p :
+             {POINT{x + 8, 6}, POINT{x + w - 8, 6}, POINT{x + w / 2, below}, POINT{x + w / 2, h - 8}}) {
+            clickThrough &= WindowFromPoint(p) == panel;
+            clear &= pixel(p) == background;
+        }
+        bool drawn = WindowFromPoint(center) == island.window && pixel(center) != background;
+        auto badge = island.satellite(1);
+        if (badge.open > .95f) {
+            POINT middle{x + LONG(badge.cx * island.scale), LONG(18 * island.scale)};
+            POINT gap{x + LONG((Island::cx + Island::compactWidth / 2 + 5) * island.scale), middle.y};
+            drawn &= WindowFromPoint(middle) == island.window && pixel(middle) != background;
+            clickThrough &= WindowFromPoint(gap) == panel;
+            clear &= pixel(gap) == background;
+        }
+        bool pass = clear && clickThrough && drawn && GetForegroundWindow() != island.window;
+        cout << (pass ? "PASS " : "FAIL ") << name << " transparent=" << clear << " through=" << clickThrough
+             << " drawn=" << drawn << " " << w << "x" << h << " WARP=" << island.renderer->software << endl;
+        if (!pass)
+            ++failures;
+    };
+    inspect("no playback", 1, false);
+    inspect("compact", 0, true);
+    inspect("opening", .55f, true);
+    inspect("player", 1, true);
+    inspect("closing", .24f, true);
+    inspect("idle", 0, false);
+    island.work = {0xe896, L"下载更新", L"68%", .68f};
+    island.updateActivity(0);
+    inspect("split", 0, true);
+    inspect("footer", 1, true);
+    inspect("activity", 0, false);
+    island.eventVolume(72, false, 0);
+    inspect("alert", 0, true);
+    ShowWindow(island.window, SW_HIDE);
+    DestroyWindow(panel);
+    UnregisterClassW(wc.lpszClassName, wc.hInstance);
+    DeleteObject(wc.hbrBackground);
+    return failures ? 1 : 0;
 }
 int main(int argc, char **argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     OleInitialize(nullptr);
     int result = 1;
     try {
-        result = verify(argc > 1 && string(argv[1]) == "--film");
+        if (argc > 1 && string(argv[1]) == "--desktop")
+            result = verifyDesktop(argc > 2 && string(argv[2]) == "--cpu");
+        else
+            result = verify(argc > 1 && string(argv[1]) == "--film");
     } catch (HRESULT hr) {
         cerr << "HRESULT 0x" << hex << unsigned(hr) << endl;
     }

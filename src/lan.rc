@@ -1,8 +1,9 @@
 #pragma code_page(65001)
+#include <winres.h>
 1 ICON "src\\lan.ico"
 1 VERSIONINFO
-FILEVERSION 9,2,0,0
-PRODUCTVERSION 9,2,0,0
+FILEVERSION 9,6,0,0
+PRODUCTVERSION 9,6,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -11,7 +12,7 @@ BEGIN
   BLOCK "080404B0"
   BEGIN
    VALUE "FileDescription", "岚 · 启动台"
-   VALUE "FileVersion", "9.2.0"
+   VALUE "FileVersion", "9.6.0"
    VALUE "ProductName", "Lanpad"
   END
  END
@@ -24,3 +25,19 @@ END
 101 RCDATA "src\\phonetics.bin"
 
 102 RCDATA "src\\release.pub"
+
+961 DIALOGEX 0,0,258,144
+STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "岚 · 事项"
+FONT 10,"Microsoft YaHei UI"
+BEGIN
+    LTEXT "事项名称", -1, 14,10,210,12
+    EDITTEXT 9611,14,25,230,20,ES_AUTOHSCROLL
+    LTEXT "会议时间", -1,14,58,52,13
+    EDITTEXT 9612,67,54,56,20,ES_AUTOHSCROLL
+    LTEXT "留空则作为待办", -1,132,58,112,13
+    LTEXT "会议开始前 5 分钟和开始时提醒，仅保存在本机。",9614,14,81,232,25
+    PUSHBUTTON "删除",9613,14,111,49,21
+    PUSHBUTTON "取消",IDCANCEL,130,111,52,21
+    DEFPUSHBUTTON "保存",IDOK,190,111,54,21
+END

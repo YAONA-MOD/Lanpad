@@ -38,6 +38,14 @@
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
 
+## [9.6.0 · 灵动岛日程与顶部搜索](https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.6.0)
+
+2027-01-01 · Windows x64 · 3.76 MiB
+
+修复灵动岛周围出现灰色矩形的问题。切歌、切换周历和展开搜索时，内容轻微缩放、虚化再对焦。新增音量等系统提醒、任务副岛、待办和会议提醒。点击主屏顶边小条即可搜索，输入「@图片」可预览图片和 SVG。
+
+**实测** 在 165 Hz 显示器上测试顶部搜索从单列切换到双栏预览。GPU 与 CPU 软件渲染各测 129 帧，均未发现裁切。帧耗时 P95 分别为 6.31 ms 和 12.07 ms，含 Present 等待。另有 20 项真实桌面窗口透明度与点击穿透检查全部通过。
+
 ## [9.2.0 · 贴顶灵动岛与音乐控制](https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.2.0)
 
 2027-01-01 · Windows x64 · 3.67 MiB

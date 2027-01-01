@@ -50,8 +50,15 @@ void readLyrics() {
     go(lyricsOpen, 1, at, .32f);
 }
 void click(Hit target, double at) {
+    if (calendarClick(target, at))
+        return;
     if (target == Body) {
-        expand(true, at);
+        if (!flow.to) {
+            if (owner)
+                requestSearch();
+            else
+                expand(true, at);
+        }
         return;
     }
     if (target == Output) {
@@ -105,7 +112,7 @@ void pointerUp(P p, double at) {
         dragTime = seekAt(p.x);
     bool accepted = downRevision == track.revision && (dragging() || hit(p, at) == down);
     cancel(at);
-    if (shape(at).contains(p))
+    if (hit(p, at) != Outside)
         movePointer(p, at);
     else
         leave(at);
@@ -119,6 +126,7 @@ void pointerUp(P p, double at) {
 }
 void freeSurface() {
     lens = {};
+    badgeLens = {};
     prior.texture.Reset();
     cover.texture.Reset();
     renderer.reset();
@@ -132,31 +140,32 @@ void createSurface(bool cpu = false, ID3D11Device *shared = nullptr, bool softwa
                  window ? MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY) : nullptr, shared, &hint,
                  nullptr, scale);
     renderer = move(device);
-    if (window) {
-        // System acrylic samples the live background in DWM, not in the app.
-        BOOL dark = TRUE;
-        DwmSetWindowAttribute(window, 20, &dark, sizeof(dark));
-        int square = 1;
-        DwmSetWindowAttribute(window, 33, &square, sizeof(square));
-        MARGINS margins = {-1, 0, 0, 0};
-        int transient = 3;
-        glass = SUCCEEDED(DwmExtendFrameIntoClientArea(window, &margins)) &&
-                SUCCEEDED(DwmSetWindowAttribute(window, 38, &transient, sizeof(transient)));
-    }
+    // Keep this popup alpha-only. A DWM system backdrop paints the entire
+    // fixed host rectangle, including pixels outside the input region.
+    // Only the premultiplied island shader should add glass here.
 }
 void updateRegion(double at, bool force = false) {
     auto b = shape(at);
-    if (!force && last.half == b.half && last.height == b.height && last.radius == b.radius &&
-        last.shoulder == b.shoulder)
+    auto badge = satellite(at);
+    if (!force && badge.open == lastBadge.open && badge.cx == lastBadge.cx && last.half == b.half &&
+        last.height == b.height && last.radius == b.radius && last.shoulder == b.shoulder)
         return;
     HRGN region = b.region(scale);
     if (!region)
         return;
+    if (badge.open > .05f) {
+        auto part = badge.region(scale);
+        if (part) {
+            CombineRgn(region, region, part, RGN_OR);
+            DeleteObject(part);
+        }
+    }
     if (!SetWindowRgn(window, region, FALSE)) {
         DeleteObject(region);
         return;
     }
     last = b;
+    lastBadge = badge;
 }
 void dock() {
     auto mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
@@ -211,7 +220,8 @@ void visibility(bool isLauncher, bool less) {
         dirty = true;
         if (reduced) {
             for (auto m : {&flow, &media, &hover, &transition, &press, &play, &emphasis, &seekLift,
-                           &lyricsOpen, &toast, &lyricFade, &lightX, &lightY})
+                           &lyricsOpen, &toast, &lyricFade, &lightX, &lightY, &alertMotion, &activityMotion,
+                           &levelMotion, &agendaMotion, &dayMotion, &alertSize})
                 m->set(m->to);
             for (auto &m : levels)
                 m.set(0);
@@ -231,7 +241,10 @@ void visibility(bool isLauncher, bool less) {
         cancel(playing::clock());
         hot = Outside;
         insideIsland = false;
-        enterAt = leaveAt = 0;
+        enterAt = leaveAt = alertUntil = 0;
+        alertMotion.set(0);
+        calendarTab = false;
+        agendaMotion.set(0);
         flow.set(0);
         hover.set(0);
         lightX.set(cx);
@@ -247,10 +260,10 @@ void visibility(bool isLauncher, bool less) {
 }
 void schedule(double at) {
     double seconds = animated(at) ? .015 : 999;
-    for (double event : {enterAt, leaveAt, toastUntil, seekUntil})
+    for (double event : {down == Outside ? enterAt : 0., leaveAt, toastUntil, seekUntil, alertUntil})
         if (event > 0)
             seconds = min(seconds, event - at);
-    if (flow.to && track.playing && !dragging())
+    if (flow.to && !calendar() && track.playing && !dragging())
         seconds = min(seconds, reduced ? .5 : .075);
     if (seconds < 998)
         SetTimer(window, 2, UINT(clamp(seconds * 1000. + 1, 10., 60000.)), nullptr);
@@ -312,13 +325,41 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
     double at = playing::clock();
     P p = {GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale};
     switch (msg) {
+    case playing::Volume:
+        if (visible)
+            eventVolume(unsigned(w), !!l, at);
+        return 0;
+    case playing::Quiet:
+        if (visible)
+            flash({0xe708, w ? L"已开启勿扰" : L"已关闭勿扰", L""}, at);
+        return 0;
+    case WM_POWERBROADCAST:
+        if (w == PBT_POWERSETTINGCHANGE && l)
+            powerEvent(*reinterpret_cast<POWERBROADCAST_SETTING *>(l), at);
+        return TRUE;
+    case WM_MOUSEWHEEL:
+        if (calendar() && flow.to) {
+            agenda.scroll = clamp(agenda.scroll + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), 0,
+                                  max(0, agenda.countDay() - 3));
+            dirty = true;
+        } else if (active.icon)
+            updateActivity(at, true);
+        return 0;
     case playing::Changed:
         if (source)
             receive(source->read(), at);
         return 0;
     case WM_TIMER:
-        if (w == 1)
+        if (w == 1) {
             checkVisibility = true;
+            if (owner) {
+                int on = GetKeyState(VK_CAPITAL) & 1;
+                if (on != caps && visible)
+                    flash({0xe74a, on ? L"大写锁定" : L"小写输入", on ? L"ABC" : L"abc"}, at);
+                caps = on;
+                calendarTick(time(nullptr), at);
+            }
+        }
         if (w == 2) {
             KillTimer(window, 2);
             dirty = true;
@@ -350,7 +391,7 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
     case WM_NCHITTEST: {
         POINT local = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         ScreenToClient(window, &local);
-        return shape(at).contains({local.x / scale, local.y / scale}) ? HTCLIENT : HTTRANSPARENT;
+        return hit({local.x / scale, local.y / scale}, at) != Outside ? HTCLIENT : HTTRANSPARENT;
     }
     case WM_SETCURSOR:
         SetCursor(LoadCursorW(nullptr, (hot == Outside || hot == Body) ? IDC_ARROW : IDC_HAND));
@@ -417,7 +458,6 @@ bool create(bool useMedia = true) {
                              nullptr, wc.hInstance, this);
     if (!window)
         return false;
-    transition.set(1);
     dock();
     if (useMedia)
         source = playing::connect(window);
@@ -427,6 +467,9 @@ bool create(bool useMedia = true) {
 ~Island() {
     if (window)
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+    for (auto h : registrations)
+        if (h)
+            UnregisterPowerSettingNotification(h);
     if (grip)
         DestroyWindow(grip);
     source.reset();
