@@ -94,6 +94,7 @@ uint8_t extCode(string_view ext) {
 }
 struct Query {
     uint8_t extId = 0, preferred = 0;
+    bool archiveOnly=false, wechatOnly=false;
     bool installers = false, duplicates = false, recent = false;
     int shotYear = 0, aspect = 0;
     bool expensive() const { return duplicates || shotYear || aspect || emptyOnly || ultraHD; }
@@ -149,6 +150,9 @@ struct Query {
         else if (strip(L"最近的") || strip(L"最近7天") || strip(L"最近七天")) {
             from = today - 6;
             until = today;
+        } else if (strip(L"本周") || strip(L"这周")) {
+            from=today-(now.wDayOfWeek+6)%7;
+            until=today;
         } else if (strip(L"上周")) {
             from = today - (now.wDayOfWeek + 6) % 7 - 7;
             until = from + 6;
@@ -173,6 +177,8 @@ struct Query {
             from = day(start);
             strip(L"做的");
         }
+        if (explicitFiles) { strip(L"修改的"); strip(L"编辑的"); strip(L"保存的"); }
+        if (strip(L"微信收到的") || strip(L"微信里的")) wechatOnly=true;
         if (strip(L"下载的")) {
             PWSTR raw = nullptr;
             if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, nullptr, &raw)))
@@ -223,6 +229,7 @@ struct Query {
         }
         wistringstream in(text);
         for (wstring part; in >> quoted(part);) {
+            if(part==L"压缩包" || part==L"压缩文件"){ archiveOnly=explicitFiles=true; continue; }
             if (part == L"安装包") {
                 installers = explicitFiles = true;
                 continue;
@@ -360,7 +367,7 @@ struct Group {
     uint64_t pathHash;
 };
 struct Header {
-    uint32_t magic = 0x37464e46, groups = 0, rows = 0, pool = 0;
+    uint32_t magic = 0x39464e46, groups = 0, rows = 0, pool = 0;
 };
 struct Mapping {
     HANDLE file = INVALID_HANDLE_VALUE, map = nullptr;
@@ -486,7 +493,7 @@ struct Page {
         Header h{};
         memcpy(&h, file->data + pos, sizeof(h));
         pos += sizeof(h);
-        if (h.magic != 0x37464e46 || h.groups > 1000000 || h.rows > 4000000 || h.pool > 512 * 1024 * 1024)
+        if (h.magic != 0x39464e46 || h.groups > 1000000 || h.rows > 4000000 || h.pool > 512 * 1024 * 1024)
             return false;
         size_t end = pos + h.rows * sizeof(Row) + h.groups * sizeof(Group) + ((h.pool + 7) & ~7u);
         auto length = Postings::words(h.rows) * 8;
@@ -542,16 +549,32 @@ struct Candidate {
     }
 };
 struct Best {
-    priority_queue<Candidate> heap;
+    // Keep a bounded worst-first heap. Replace its root with one sift instead
+    // of pop + push for every better match. Equal scores retain catalog order.
+    struct Heap : vector<Candidate> {
+        const Candidate &top() const { return front(); }
+        void pop() { pop_heap(begin(),end()); pop_back(); }
+        void push(Candidate c) { push_back(c); push_heap(begin(),end()); }
+        void replaceTop(Candidate c) {
+            size_t at=0;
+            while(at*2+1<size()){
+                size_t child=at*2+1;
+                if(child+1<size() && (*this)[child]<(*this)[child+1])++child;
+                if(!(c<(*this)[child]))break;
+                (*this)[at]=(*this)[child];
+                at=child;
+            }
+            (*this)[at]=c;
+        }
+    } heap;
     size_t total = 0;
     void push(Candidate c, size_t limit) {
         total++;
         if (heap.size() == limit) {
             if (!(c < heap.top()))
                 return;
-            heap.pop();
-        }
-        heap.push(c);
+            heap.replaceTop(c);
+        } else heap.push(c);
     }
 };
 bool checkSpecial(const Query &q, const wstring &path) {
@@ -589,7 +612,7 @@ Best scan(const Pages &pages, const Query &q, size_t limit, unsigned first, unsi
     Best best;
     bool literal = q.simple();
     Postings::Plan plan(q);
-    bool filters = q.words.empty() && !q.installers && !q.expensive() && (q.ext.empty() || q.extId);
+    bool filters = q.words.empty() && !q.archiveOnly && !q.wechatOnly && !q.installers && !q.expensive() && (q.ext.empty() || q.extId);
     for (size_t i = first; i < pages.size(); i += step) {
         auto &s = pages[i];
         auto &p = *s.page;
@@ -622,6 +645,7 @@ Best scan(const Pages &pages, const Query &q, size_t limit, unsigned first, unsi
                     if ((q.extId && v.extId != q.extId) || !q.accepts(Type(v.type)) || v.size < q.low ||
                         v.size > q.high || v.day + 134774 < q.from || v.day + 134774 > q.until)
                         continue;
+                    if(best.heap.size()==limit && v.day<=best.heap.top().rank){++best.total;continue;}
                     while (j + 1 < p.ndirs && p.dirs[j + 1].start <= n)
                         ++j;
                     best.push({v.day, &p, j, &v, (i << 32) + n}, limit);
@@ -661,6 +685,11 @@ Best scan(const Pages &pages, const Query &q, size_t limit, unsigned first, unsi
             auto dir = p.parent(j);
             if (!q.drive.empty() && (dir.empty() || tolower((unsigned char)dir[0]) != q.drive[0]))
                 continue;
+            if(q.wechatOnly) {
+                auto folder=lower(wide(string(dir)));
+                if(folder.find(L"\\wechat files\\")==wstring::npos && folder.find(L"\\xwechat_files\\")==wstring::npos)
+                    continue;
+            }
             if (!q.scope.empty()) {
                 auto w = lower(wide(string(dir)));
                 if (w != q.scope && !w.starts_with(q.scope + L"\\"))
@@ -710,6 +739,10 @@ Best scan(const Pages &pages, const Query &q, size_t limit, unsigned first, unsi
                 if (q.extId && q.extId != v.extId)
                     continue;
                 string_view key = v.text(p.chars);
+                if(q.archiveOnly) {
+                    auto name=key.substr(0,key.find('\t'));
+                    if(!(name.ends_with(".zip")||name.ends_with(".7z")||name.ends_with(".rar")||name.ends_with(".tar")||name.ends_with(".gz")))continue;
+                }
                 if (!q.extId && !q.ext.empty() && !key.substr(0, key.find('	')).ends_with(q.ext))
                     continue;
                 int rank = v.day + (affinity ? 420000 : 0);
@@ -747,7 +780,7 @@ Answer lookupPages(const Pages &pages, const Query &q, size_t limit, int mode, C
     auto begin = now();
     unsigned workers = (mode == 0 || q.expensive())
                            ? 1
-                           : min<unsigned>(mode == 2 ? 8 : 5, max(1u, unsigned(pages.size() / 8)));
+                           : min<unsigned>(mode == 2 ? 8 : (GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)>=12 ? 7 : 5), max(1u, unsigned(pages.size() / 8)));
     vector<future<Best>> jobs;
     for (unsigned i = 1; i < workers; i++)
         jobs.push_back(async(launch::async, [&, i] { return scan(pages, q, limit, i, workers, cancel); }));
@@ -756,11 +789,9 @@ Answer lookupPages(const Pages &pages, const Query &q, size_t limit, int mode, C
     for (auto &job : jobs) {
         auto b = job.get();
         out.total += b.total;
-        while (!b.heap.empty()) {
-            best.push(b.heap.top(), limit);
-            b.heap.pop();
-        }
+        for (auto &item:b.heap) best.push(item,limit);
     }
+    out.hits.reserve(best.heap.size());
     while (!best.heap.empty() && !cancel()) {
         auto c = best.heap.top();
         best.heap.pop();
@@ -877,7 +908,7 @@ struct Scope {
         return true;
     }
     uint64_t identity() const {
-        wstring config = L"Lanpad77";
+        wstring config = L"Lanpad90";
         for (auto &p : omitted)
             config += L"\n" + lower(p);
         for (auto &p : roots) {

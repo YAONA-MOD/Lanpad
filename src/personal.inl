@@ -11,7 +11,7 @@ void loadQuality() {
     }
 }
 int section(int id) const {
-    return id == 29 ? 8 : id == 28 ? 7 : id == 26 ? 3 : id == 27 ? 1 : id == 20   ? 8
+    return id >= 30 ? 10 : id == 29 ? 8 : id == 28 ? 7 : id == 26 ? 3 : id == 27 ? 1 : id == 20   ? 8
            : id == 18 ? 2
            : id == 19 ? 7
            : id < 10  ? id
@@ -177,10 +177,11 @@ void loadPersonal() {
 }
 void rememberQuery(bool clear = false) {
     if (clear) {
+        links90.clear();
         recentQueries.clear();
         queryUses.clear();
     } else {
-        if (!historyOn || query.empty() || query.size() > 80 ||
+        if (!historyOn || query.starts_with(L"剪贴板") || query.starts_with(L">剪贴板") || query.empty() || query.size() > 80 ||
             query.find_first_of(L"\t\r\n") != wstring::npos)
             return;
         erase(recentQueries, query);
@@ -203,8 +204,10 @@ void updateSearch(int id) {
         notice(L"已清空搜索记录");
         return;
     }
-    if (id == 281)
+    if (id == 281){
+        links90.clear();
         historyOn = !historyOn;
+    }
     else
         windowsOn = !windowsOn;
     if (test)

@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <array>
 #include <vector>
 #include <memory>
 #include <cstdint>
@@ -12,9 +13,14 @@ struct Image {
 Image vectorImage(const std::wstring &path, unsigned edge);
 Image clipboardImage(const std::wstring &path);
 std::wstring details(const std::wstring &, bool);
+bool pack90(const std::vector<std::wstring> &,const std::wstring &);
+bool convert90(const std::wstring &,const std::wstring &);
 struct Content {
     std::wstring path, description, detail;
     std::vector<std::wstring> lines;
+    std::vector<uint32_t> palette;
+    bool code=false;
+    std::vector<std::array<float,3>> mesh;
     std::vector<Image> images;
     std::vector<unsigned> delays;
     std::vector<float> wave;

@@ -94,7 +94,10 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     float surface=asin(saturate(edge)*.96);
     float bend=scene.w*liquid*tan(surface-asin(sin(surface)/1.48))*(1.27+.17*nearLight+.18*dot(normal,cursor));
 #endif
-    float2 ray=normal*(thickness*bend);
+    // 指针掠过时，曲面沿切线牵动折射，中心保持稳定。
+    float2 tangent90=float2(-normal.y,normal.x);
+    float drag90=dot(tangent90,cursor)*edge*liquid*pool;
+    float2 ray=normal*(thickness*bend)+tangent90*(2.7*drag90);
     float2 st=(at-ray-p*(.022+.018*nearLight)+cursor*2.4)/scene.xy;
     float3 col=backdrop.SampleLevel(linearClamp,st,0).rgb;
     float3 sharp=underlay.SampleLevel(linearClamp,st,0).rgb;
@@ -150,6 +153,11 @@ float4 ps(float4 pos:SV_POSITION) : SV_TARGET {
     float split=bell((u-.63)/.17)*saturate(-keyDot)*(.18+.82*pool);
     col+=float3(.068,.112,.145)*split*liquid*finish.y*(1-col);
     spec+=.24*fresnel+.16*light.z*rim+.18*glint*(.32+.68*sweep+.85*catchLight)*liquid;
+    // 亮面与背光面的双层透射，避免把白色光晕铺到文字上。
+    float arc90=bell((u-.38-.11*keyDot)*7.0)*saturate(.5-.5*keyDot);
+    float lens90=liquid*finish.y*(.28+.72*pool)*edge;
+    col+=float3(.055,.19,.27)*arc90*lens90*(1-col);
+    spec+=liquid*(.12*inner*keyArc+.16*echo*pool*sweep);
     float3 pearly=lerp(float3(.95,.986,1.),saturate(reflection*1.55+.34),.32*edge);
     col=lerp(col,pearly,saturate(spec*finish.y*(.65+.30*liquid)));
     // Static screen grain without temporal noise or a noise texture.

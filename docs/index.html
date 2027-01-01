@@ -6,15 +6,15 @@
   <meta name="theme-color" content="#e7f3ff">
   <meta name="description" content="岚 · Lanpad 是一款免费开源的 Windows 原生启动台。使用拼音搜索应用和工程，整理文件夹，在动态 Dock 切换窗口。">
   <meta property="og:title" content="岚 · 启动台 | Lanpad">
-  <meta property="og:description" content="在 Windows 上搜索、整理、启动应用。免费下载最新版本。">
+  <meta property="og:description" content="在 Windows 上搜索文件，预览设计稿，恢复工作区。免费下载最新版本。">
   <link rel="canonical" href="https://lanpad.yhclai.cn/">
   <meta property="og:url" content="https://lanpad.yhclai.cn/">
   <meta property="og:image" content="https://lanpad.yhclai.cn/assets/preview.webp">
   <title>岚 · 启动台 — Lanpad for Windows</title>
   <link rel="icon" href="./assets/lan.ico?v=772">
   <link rel="preload" href="./assets/lan.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=history1">
-  <script src="./site.js?v=history1" defer></script>
+  <link rel="stylesheet" href="./style.css?v=900">
+  <script src="./site.js?v=900" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -36,20 +36,20 @@
   <div class="scenery" aria-hidden="true"></div>
   <header>
     <a class="brand" href="#top"><img width="36" height="36" alt="" src="./assets/lan.png?v=772">Lanpad</a>
-    <nav id="nav"><a href="#film">宣传片</a><a href="#features">功能亮点</a><a href="#performance">性能实测</a><a href="#updates">更新日志</a><a href="#install">安装指南</a><a href="#faq">常见问题</a></nav>
+    <nav id="nav"><a href="#film">宣传片</a><a href="#studio">上手体验</a><a href="#performance">性能实测</a><a href="#updates">更新日志</a><a href="#install">安装指南</a><a href="#faq">常见问题</a></nav>
     <div class="right"><a class="git" href="https://github.com/YAONA-MOD/Lanpad" target="_blank" rel="noopener"><svg><use href="#github"/></svg>GitHub <svg class="external"><use href="#external"/></svg></a>
     <button id="menu" aria-label="导航菜单" aria-expanded="false" aria-controls="nav"><svg><path d="M3 8h18M3 16h18"/></svg></button></div>
   </header>
   <div class="hero section">
   <div class="intro">
-    <a class="version" href="#updates"><i></i><span data-version>v7.7.2</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
+    <a class="version" href="#updates"><i></i><span data-version>v9.0.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
     <h1>岚<span>·</span>启动台</h1>
-    <p>轻巧的 Windows 原生启动台。<br>输入几个字母，找到应用、文件和文件夹。</p>
+    <p>轻巧的 Windows 原生启动台。<br>找到文件，预览设计稿，一键恢复工作区。</p>
     <div class="actions">
       <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载 Windows 版</a>
       <button class="watch pill" data-start="0" aria-haspopup="dialog"><svg><use href="#play"/></svg>观看宣传片 <span>02:09</span></button>
     </div>
-    <div class="meta">Windows x64 <b>·</b> <span data-size>3.38 MiB</span> <b>·</b> 免费开源</div>
+    <div class="meta">Windows x64 <b>·</b> <span data-size>3.57 MiB</span> <b>·</b> 免费开源</div>
     <a class="traffic" href="#counting" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>官网浏览 <strong data-views></strong></span><b></b>
@@ -92,6 +92,25 @@
     </div>
   </div>
 </section>
+<section class="section studio" id="studio" aria-labelledby="try-title">
+  <div class="studio-intro">
+    <small>LANPAD 9.0</small>
+    <h2 id="try-title">从找到文件，<br>到接着工作。</h2>
+    <p>选一份设计稿，加入中转站，再把文件打包。演示使用示例文件，不会读取你的电脑。</p>
+    <div class="studio-tabs" role="group" aria-label="交互演示场景">
+      <button aria-pressed="true">查找昨天的设计稿</button>
+      <button aria-pressed="false">整理要交付的文件</button>
+      <button aria-pressed="false">恢复工作区</button>
+    </div>
+  </div>
+  <div class="scene">
+    <div class="demo-glass">
+      <div class="demo-head"><svg><use href="#search"/></svg><strong id="demo-query"></strong><kbd>↵</kbd></div>
+      <div id="demo-list"></div>
+      <div class="demo-foot"><span id="demo-msg" role="status"></span><button id="demo-next"></button></div>
+    </div>
+  </div>
+</section>
 <section class="section features" id="features">
   <div class="copy">
     <h2>搜索、切换与个性化</h2>
@@ -112,55 +131,64 @@
 <button aria-pressed="false" aria-controls="plot-3">内存</button>
 <button aria-pressed="false" aria-controls="plot-4">渲染</button>
 </div></div><div aria-live="polite">
-<div class="plot" id="plot-0"><div class="gain"><strong>72.2% ↓</strong><h3>搜索耗时相较 6.9.0 降低</h3><p>在 500 万条模拟记录中，7.7.2 用分块索引跳过不相关的文件名。同一批文件名的索引从 244.59 MiB 增至 275.31 MiB，多占 30.72 MiB 磁盘空间。</p></div>
+<div class="plot" id="plot-0"><div class="gain"><strong>16.8% ↓</strong><h3>搜索耗时相较 7.7.2 降低</h3><p>在 500 万条模拟记录中，9.0 缩小字符索引并减少候选结果的重复排序。同一批文件名的索引从 275.31 MiB 降至 265.77 MiB，节省 9.54 MiB 磁盘空间。</p></div>
 <figure><figcaption>搜索中位耗时<span>ms · 越低越好</span></figcaption>
 <div class="reading"><span>6.6.0</span><div><i style="width:100.000%"></i></div><b>5.09</b></div>
 <div class="reading"><span>6.9.0</span><div><i style="width:96.599%"></i></div><b>4.92</b></div>
 <div class="reading"><span>7.7.0</span><div><i style="width:26.513%"></i></div><b>1.35</b></div>
 <div class="reading"><span>7.7.1</span><div><i style="width:28.068%"></i></div><b>1.43</b></div>
 <div class="reading"><span>7.7.2</span><div><i style="width:26.845%"></i></div><b>1.37</b></div>
+<div class="reading"><span>9.0.0</span><div><i style="width:22.342%"></i></div><b>1.14</b></div>
 </figure></div>
-<div class="plot" id="plot-1"><div class="gain"><strong>64.4% ↓</strong><h3>P95 耗时相较 6.9.0 降低</h3><p>P95 反映较慢的那部分查询。每轮将 60 次查询按耗时排序，取第 57 次，再取三轮中位数。</p></div>
+<div class="plot" id="plot-1"><div class="gain"><strong>17.1% ↓</strong><h3>P95 耗时相较 7.7.2 降低</h3><p>P95 反映较慢的那部分查询。每轮将 60 次查询按耗时排序，取第 57 次，再取三轮中位数。</p></div>
 <figure><figcaption>搜索耗时 P95<span>ms · 越低越好</span></figcaption>
 <div class="reading"><span>6.6.0</span><div><i style="width:96.384%"></i></div><b>8.92</b></div>
 <div class="reading"><span>6.9.0</span><div><i style="width:100.000%"></i></div><b>9.26</b></div>
 <div class="reading"><span>7.7.0</span><div><i style="width:37.327%"></i></div><b>3.46</b></div>
 <div class="reading"><span>7.7.1</span><div><i style="width:39.890%"></i></div><b>3.69</b></div>
 <div class="reading"><span>7.7.2</span><div><i style="width:35.616%"></i></div><b>3.30</b></div>
+<div class="reading"><span>9.0.0</span><div><i style="width:29.519%"></i></div><b>2.73</b></div>
 </figure></div>
-<div class="plot" id="plot-2"><div class="gain"><strong>38.9% ↓</strong><h3>唤醒耗时相较 6.9.0 降低</h3><p>从深度休眠开始恢复，到图形设备、壁纸和首页图标就绪。未计入键盘响应、开启动画和显示器刷新。</p></div>
+<div class="plot" id="plot-2"><div class="gain"><strong>8.8% ↓</strong><h3>唤醒耗时相较 7.7.2 降低</h3><p>从深度休眠开始恢复，到图形设备、壁纸、首页图标就绪并提交隐藏窗口首帧。未计入键盘响应、开启动画和显示器刷新。</p></div>
 <figure><figcaption>深度休眠后的唤醒准备<span>ms · 越低越好</span></figcaption>
 <div class="reading"><span>6.6.0</span><div><i style="width:100.000%"></i></div><b>29.76</b></div>
 <div class="reading"><span>6.9.0</span><div><i style="width:80.824%"></i></div><b>24.05</b></div>
 <div class="reading"><span>7.7.0</span><div><i style="width:51.383%"></i></div><b>15.29</b></div>
 <div class="reading"><span>7.7.1</span><div><i style="width:50.767%"></i></div><b>15.11</b></div>
 <div class="reading"><span>7.7.2</span><div><i style="width:49.366%"></i></div><b>14.69</b></div>
+<div class="reading"><span>9.0.0</span><div><i style="width:45.023%"></i></div><b>13.40</b></div>
 </figure></div>
-<div class="plot" id="plot-3"><div class="gain"><strong>51.1% ↓</strong><h3>长期休眠后私有提交量下降</h3><p>相比 6.9.0，深度休眠私有提交量增加 4.00 MiB。7.7.2 的休眠私有工作集为 1.28 MiB。图中显示进程申请的私有提交量，和实际驻留在物理内存中的工作集口径不同。</p></div>
-<figure><figcaption>7.7.2 私有提交量<span>MiB · 越低越好</span></figcaption>
-<div class="reading"><span>深度休眠</span><div><i style="width:100.000%"></i></div><b>85.69</b></div>
-<div class="reading"><span>释放缓存后</span><div><i style="width:48.926%"></i></div><b>41.93</b></div>
+<div class="plot" id="plot-3"><div class="gain"><strong>50.5% ↓</strong><h3>长期休眠后私有提交量下降</h3><p>7.7.2 和 9.0.0 释放缓存后的私有提交量分别为 41.93 和 42.41 MiB。均衡模式提前 60 秒释放图形缓存。9.0 休眠私有工作集为 1.27 MiB，工作集和提交量口径不同。</p></div>
+<figure><figcaption>9.0.0 私有提交量<span>MiB · 越低越好</span></figcaption>
+<div class="reading"><span>深度休眠</span><div><i style="width:100.000%"></i></div><b>85.73</b></div>
+<div class="reading"><span>释放缓存后</span><div><i style="width:49.471%"></i></div><b>42.41</b></div>
 </figure></div>
 <div class="plot" id="plot-4"><div class="gain"><strong>129 帧</strong><h3>每轮预览测试均未检出裁切</h3><p>在 165 Hz 屏幕上用隐藏窗口切换单列和双栏，统计每帧绘制与提交耗时。此项测试不能推算屏幕实际帧率。</p></div>
 <figure><figcaption>双栏预览帧耗时 P95<span>ms · 越低越好</span></figcaption>
-<div class="reading"><span>7.7.0</span><div><i style="width:99.561%"></i></div><b>6.31</b></div>
-<div class="reading"><span>7.7.1</span><div><i style="width:99.476%"></i></div><b>6.30</b></div>
-<div class="reading"><span>7.7.2</span><div><i style="width:100.000%"></i></div><b>6.34</b></div>
+<div class="reading"><span>7.7.0</span><div><i style="width:99.159%"></i></div><b>6.31</b></div>
+<div class="reading"><span>7.7.1</span><div><i style="width:99.074%"></i></div><b>6.30</b></div>
+<div class="reading"><span>7.7.2</span><div><i style="width:99.596%"></i></div><b>6.34</b></div>
+<div class="reading"><span>9.0.0</span><div><i style="width:100.000%"></i></div><b>6.36</b></div>
 </figure></div>
 </div><details class="method"><summary>测试方法与设备</summary>
 <p>2027 年 1 月 1 日同机复测。Windows 11 x64，Ryzen 7 7840H，系统可见内存约 63 GiB，2560 × 1600，165 Hz。结果受设备、驱动和负载影响。</p>
-<p>搜索分两组交替复测，每版 3 轮。6.6.0、6.9.0、7.7.2 为一组，7.7.0、7.7.1 为补测组。每轮在 500 万条模拟记录上预热一次，再用 6 种查询各测 10 次，最多提取 512 项。只计索引匹配和提取，不含建库、窗口绘制或文件解码。中位耗时沿用程序排序后第 31 项，P95 取第 57 项，表中取三轮各指标中位数。</p>
-<p>唤醒和内存用 28 个示例应用、隐藏窗口与内置 GPU 测试，每版 3 轮取中位数。程序主动进入深度休眠，400 ms 后采样，再测绘制资源恢复时间。长期休眠数据由测试主动释放缓存后采样。私有提交量不含共享页或独立显存。</p>
+<p>搜索每版 3 轮。9.0.0 单独复测，旧版保留同机历史样本。6.6.0、6.9.0、7.7.2 为一组，7.7.0、7.7.1 为补测组。每轮在 500 万条模拟记录上预热一次，再用 6 种查询各测 10 次，最多提取 512 项。只计索引匹配和提取，不含建库、窗口绘制或文件解码。中位耗时沿用程序排序后第 31 项，P95 取第 57 项，表中取三轮各指标中位数。</p>
+<p>唤醒和内存用 28 个示例应用、隐藏窗口与内置 GPU 测试，每版 3 轮取中位数。程序主动进入深度休眠，400 ms 后采样，再测绘制资源恢复时间。工作集测试包括约 1 MiB 统计缓冲区。长期休眠数据由测试主动释放缓存后采样。私有提交量不含共享页或独立显存。</p>
 <a href="https://github.com/YAONA-MOD/Lanpad/blob/main/CHANGELOG.md">完整数据与复测步骤 ↗</a></details></div></section>
 <section class="section history" id="updates" aria-labelledby="log-title">
 <div class="history-head"><h2 id="log-title">更新日志</h2><div class="switches" hidden role="group" aria-label="按主版本筛选">
-<button data-major="" aria-pressed="true">全部 15</button>
+<button data-major="" aria-pressed="true">全部 16</button>
+<button data-major="9" aria-pressed="false">9.x</button>
 <button data-major="7" aria-pressed="false">7.x</button>
 <button data-major="6" aria-pressed="false">6.x</button>
 <button data-major="5" aria-pressed="false">5.x</button>
 <button data-major="4" aria-pressed="false">4.x</button>
 </div></div><div class="entries">
-<details id="v7.7.2" data-series="7" open><summary><b>7.7.2</b><span>山岚图标</span><time>2027-01-01</time></summary>
+<details id="v9.0.0" data-series="9" open><summary><b>9.0.0</b><span>效率中心与工作区</span><time>2027-01-01</time></summary>
+<div class="note"><p>合并 7.8 至 9.0 的升级。玻璃高光随指针移动，面板与拖动回弹保留速度。搜索支持「昨天修改的 PSD」等条件，可预览代码、模型和压缩包。新增三组工作区、文件中转站、桌面岛、临时剪贴板、分屏和本地快捷指令。首次升级会在后台重建索引。</p>
+<p class="measured"><strong>实测</strong> 500 万条索引搜索中位耗时 1.14 ms，P95 为 2.73 ms。深度休眠唤醒准备 13.40 ms，休眠私有提交量 85.73 MiB。相较 7.7.2，搜索中位耗时缩短 16.8%，唤醒准备耗时缩短 8.8%。同一批文件名的索引从 275.31 MiB 降至 265.77 MiB，节省 9.54 MiB 磁盘空间。释放缓存后私有提交量从 41.93 MiB 变为 42.41 MiB。单列切换预览的 129 帧测试未发现裁切，帧耗时 P95 为 6.36 ms。</p>
+<div>Windows x64 · 3.57 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.0.0">GitHub 发布页 ↗</a></div></div></details>
+<details id="v7.7.2" data-series="7"><summary><b>7.7.2</b><span>山岚图标</span><time>2027-01-01</time></summary>
 <div class="note"><p>安装器、系统托盘、设置和更新提醒换上蓝色山峰与青色风带。17 档图标覆盖 16 到 256 像素，最小三档单独简化轮廓。原位升级保留布局与设置。</p>
 <p class="measured"><strong>实测</strong> 500 万条索引搜索中位耗时 1.37 ms，P95 为 3.30 ms。相较 6.9.0，搜索中位耗时缩短 72.2%。深度休眠唤醒准备 14.69 ms，休眠私有提交量 85.69 MiB。相较 6.9.0，唤醒准备时间缩短 38.9%。相比 6.9.0，深度休眠私有提交量增加 4.00 MiB，继续释放缓存后降至 41.93 MiB。单列切换预览的 129 帧测试未发现裁切，帧耗时 P95 为 6.34 ms。</p>
 <div>Windows x64 · 3.38 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v7.7.2">GitHub 发布页 ↗</a></div></div></details>
@@ -216,7 +244,7 @@
   <div class="downloadPanel">
     <img class="appmark" src="./assets/lan.png?v=772" width="72" height="72" loading="lazy" alt="">
     <h2>安装岚启动台</h2>
-    <p><span data-version>v7.7.2</span>　Windows x64　<span data-size>3.38 MiB</span></p>
+    <p><span data-version>v9.0.0</span>　Windows x64　<span data-size>3.57 MiB</span></p>
     <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载最新安装包</a>
     <p class="verify"><a href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a></p>
   </div>
@@ -226,15 +254,31 @@
     <li><strong>随时唤起</strong><p>按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>J</kbd> 展开或收起启动台。按 <kbd>Esc</kbd> 返回。</p></li>
   </ol>
 </div></section>
+<section class="section community" id="community">
+  <div>
+    <small>COMMUNITY</small><h2>一起打磨岚</h2>
+    <p>在设置里打开「效率中心」，分享喜欢的主题与图标，或者用一条快捷指令打开常用工具。</p>
+    <div class="exchange"><button id="sample90">下载中转站指令 ↓</button><a href="https://github.com/YAONA-MOD/Lanpad/issues/new?title=分享主题或图标包" target="_blank" rel="noopener">分享作品 ↗</a><a href="https://github.com/YAONA-MOD/Lanpad/issues/new?title=使用反馈" target="_blank" rel="noopener">提交反馈 ↗</a></div>
+    <details><summary>如何使用快捷指令？</summary><p>在「效率中心 → 本地扩展」添加下载的 .lanplugin 文件。文件名就是搜索关键词，运行时确认动作即可。示例调用 shelf 打开中转站，不执行外部脚本。</p></details>
+    <details><summary>接下来的计划</summary><p>优先扩展工程文件预览、补充多屏工作区恢复测试，继续验证低内存设备上的唤醒表现。欢迎在 GitHub 提交具体的使用场景。</p></details>
+  </div>
+  <div class="daily" hidden>
+    <small>官网数据</small><h3>浏览与下载趋势</h3>
+    <div id="daily-list"></div>
+    <a href="#counting">最多近七天，今天仍在累计。查看统计口径 ↗</a>
+  </div>
+</section>
 <section class="section faq" id="faq">
   <div class="faq-heading"><h2>常见问题</h2><a href="https://github.com/YAONA-MOD/Lanpad/issues" target="_blank" rel="noopener">在 GitHub 上提问 <svg><use href="#external"/></svg></a></div>
   <div class="answers">
-  <details id="counting" hidden><summary>浏览和下载次数怎么统计？</summary><p>自 <span data-since></span> 起，按官网服务器日志汇总，约每分钟更新。首页成功请求或缓存验证各计一次，刷新可能重复计数。下载只计官网完整返回的安装包，不含分段传输、内置更新和 GitHub 下载。已过滤常见机器人和自动化工具，次数不等于人数或安装量。统计文件只公开合计和时间。<br>最近更新于 <span data-updated></span>（北京时间）。</p></details>
+  <details id="counting" hidden><summary>浏览和下载次数怎么统计？</summary><p>自 <span data-since></span> 起，按官网服务器日志汇总，约每分钟更新。首页成功请求或缓存验证各计一次，刷新可能重复计数。下载只计官网完整返回的安装包，不含分段传输、内置更新和 GitHub 下载。已过滤常见机器人和自动化工具，次数不等于人数或安装量。统计文件只公开汇总次数、最近七天的每日计数和时间。<br>最近更新于 <span data-updated></span>（北京时间）。</p></details>
+  <details><summary>9.0 如何使用效率中心？</summary><p>打开设置左下角的「效率中心」，或在全局搜索中输入「效率中心」。文件中转站最多保存 64 条本地路径，退出后清空。桌面岛、纯文本剪贴板和顺序建议均需主动开启。工作区恢复已识别的应用与窗口布局，不能代替保存未完成的文档。</p></details>
+  <details><summary>为什么有的文件没有预览？</summary><p>预览优先读取内嵌缩略图或文件摘要。压缩包和 Office 文本摘录需要系统压缩组件，AI 需要兼容 PDF，EPS 需要内嵌 TIFF。3D 模型仅预览部分三角面。WebP 批量转换需自行选择 FFmpeg，PNG 转换使用内置编码器。</p></details>
   <details><summary>需要注册账号或付费吗？</summary><p>无需注册，下载后即可使用。岚采用 MIT 许可证开放源代码，可在 <a href="https://github.com/YAONA-MOD/Lanpad">GitHub 仓库</a>查看、修改和构建。</p></details>
   <details><summary>安装后怎么找到我的应用？</summary><p>按 Ctrl + Alt + J 唤起，直接键入名称即可搜索。岚会先检查开始菜单、桌面、打包应用和注册表，再在后台扫描本地磁盘。以后优先检查有变化的目录。在「设置 → 应用管理 → 应用来源与筛选」可查看进度、暂停扫描或排除目录。找不到的应用还可以到「自动隐藏的应用」里查看。</p></details>
   <details><summary>重复的应用图标去哪了？</summary><p>岚会自动折叠识别出的重复入口，保留不同版本和独立功能。打开「设置 → 应用管理 → 应用资料库」，可搜索安装路径、指定默认版本，或批量恢复已隐藏的入口。程序文件和原有布局都会保留。</p></details>
   <details><summary>如何调整玻璃效果和桌面组件？</summary><p>打开「设置 → 外观 → 玻璃与色彩」，调整色调、高光、颗粒和厚度。到「布局 → 桌面小组件」开启时钟、周历或性能监控。天气默认关闭，启用后会向 Open-Meteo 发送所选城市的坐标，免费接口仅供非商业使用。</p></details>
-  <details><summary>怎么调整后台内存和唤醒速度？</summary><p>在「设置 → 系统 → 性能与资源」选择节能、均衡或极速。节能会更早释放绘制资源，极速会把缓存保留更久。如果刚升级到 7.7，岚会在后台重建一次文件索引，完成后即可搜索全部已收录的文件。</p></details>
+  <details><summary>怎么调整后台内存和唤醒速度？</summary><p>在「设置 → 系统 → 性能与资源」选择节能、均衡或极速。节能会更早释放绘制资源，极速会把缓存保留更久。如果刚升级到 9.0，岚会在后台重建一次文件索引，完成后即可搜索全部已收录的文件。</p></details>
   <details><summary>怎样更新到新版本？</summary><p>7.7.1 起，开启自动检查后，岚会在启动时和运行期间每小时检查新版。发现更新后，屏幕右下角会显示更新说明。可选择立即更新或 24 小时后提醒。你也可以打开「设置 → 系统 → 软件更新」，确认后下载并重启。4.4.0 至 4.4.3 请先升级到 4.4.4，重启后再检查一次。4.3.1 及更早版本请先从托盘退出，再运行一次新版安装包。原位升级会保留布局，换目录前请先导出布局。</p></details>
   <details><summary>搜索会上传我的文件吗？</summary><p>应用索引和搜索在本机完成。正文搜索默认关闭，启用后只读取所选项目目录中支持的文本内容。</p></details>
   <details><summary>如果下载没有开始怎么办？</summary><p>请在 Windows 电脑上访问 <a href="https://github.com/YAONA-MOD/Lanpad/releases/latest">GitHub 最新正式版</a>，在 Assets 中下载 Lanpad-Setup.exe。浏览器只会下载文件，安装需要你在本机确认。</p></details>

@@ -136,7 +136,7 @@ struct Renderer {
     bool software = false;
     float lastOpacity = -1;
     void init(HWND win, UINT w, UINT h, bool fallback = false, HMONITOR mon = nullptr,
-              ID3D11Device *reuse = nullptr, const LensPass::Programs *programs = nullptr) {
+              ID3D11Device *reuse = nullptr, const LensPass::Programs *programs = nullptr, IDCompositionDevice *connection=nullptr) {
         window = win;
         width = w;
         height = h;
@@ -202,7 +202,9 @@ struct Renderer {
             d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
             d.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
             check(factory->CreateSwapChainForComposition(gpu.Get(), &d, nullptr, &chain));
-            check(DCompositionCreateDevice(dx.Get(), IID_PPV_ARGS(&comp)));
+            BOOL valid=FALSE;
+            if(connection && gpu.Get()==reuse && SUCCEEDED(connection->CheckDeviceState(&valid)) && valid)comp=connection;
+            else check(DCompositionCreateDevice(dx.Get(), IID_PPV_ARGS(&comp)));
             check(comp->CreateTargetForHwnd(win, TRUE, &host));
             check(comp->CreateVisual(&layer));
             check(comp->CreateEffectGroup(&fade));

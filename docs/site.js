@@ -292,7 +292,8 @@ async function counts(){
   try{
     const res=await fetch('./stats.json',{cache:'no-store',credentials:'omit'});
     if(!res.ok)return;
-    const {views,downloads,since,updated}=await res.json();
+    const {views,downloads,since,updated,trend}=await res.json();
+    trend90(trend);
     if(![views,downloads].every(n=>Number.isSafeInteger(n)&&n>=0) ||
        !/^\d{4}-\d\d-\d\d$/.test(since)||!Number.isFinite(Date.parse(updated)))return;
     $('[data-views]').textContent=views.toLocaleString('zh-CN');
@@ -308,4 +309,76 @@ async function counts(){
 if(document.body.dataset.localRelease){
   counts();
   setInterval(counts,60000);
+}
+
+function trend90(days){
+  if(!Array.isArray(days)||!days.length||days.length>7||days.some(d=>!/^\d{4}-\d\d-\d\d$/.test(d.date)||
+    ![d.views,d.downloads].every(n=>Number.isSafeInteger(n)&&n>=0)))return;
+  const peak=Math.max(1,...days.map(d=>d.views));
+  $('#daily-list').replaceChildren(...days.map(d=>{
+    const row=document.createElement('div'),bar=document.createElement('i');
+    bar.style.width=d.views*100/peak+'%';
+    const text=(tag,v)=>{const el=document.createElement(tag);el.textContent=v;return el};
+    row.append(text('time',d.date.slice(5).replace('-','/')),bar,text('b',d.views+' 浏览'),text('b',d.downloads+' 下载'));
+    return row;
+  }));
+  $('.daily').hidden=false;
+}
+{
+  const slides=[
+    ['昨天修改的 PSD','加入中转站',[['Ps','山岚 · 主视觉.psd','21:06'],['Ps','桌面海报.psd','18:32'],['Ps','封面设计.psd','15:24']]],
+    ['文件中转站','打包 ZIP',[['Ps','山岚 · 主视觉.psd','设计稿'],['PNG','透明标志.png','图片'],['PDF','交付说明.pdf','文档']]],
+    ['智能工作区','恢复窗口',[['Ps','Photoshop','主屏 · 左侧'],['Ai','Illustrator','主屏 · 右侧'],['▤','项目资料','副屏']]]
+  ];
+  let scene=0;
+  const shell=$('.demo-glass'),tabs=all('.studio-tabs button'),list=$('#demo-list'),next=$('#demo-next');
+  function choose(i,first){
+    scene=i;
+    tabs.forEach((el,j)=>el.setAttribute('aria-pressed',j===i));
+    const [label,action,files]=slides[i];
+    $('#demo-query').textContent=label;
+    next.textContent=action;
+    const rows=files.map(([icon,name,info],j)=>{
+      const b=document.createElement('button');
+      b.className='demo-item';
+      b.setAttribute('aria-pressed',scene===0?j===0:true);
+      for(const [tag,text] of [['b',icon],['span',j===0&&first?first:name],['i',info]]){
+        const el=document.createElement(tag);el.textContent=text;b.append(el);
+      }
+      b.onclick=()=>{
+        if(scene===0)rows.forEach(row=>row.setAttribute('aria-pressed',row===b));
+        else b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');
+        update();
+      };
+      return b;
+    });
+    const total=()=>rows.filter(b=>b.getAttribute('aria-pressed')==='true').length;
+    function update(){
+      next.disabled=!total();
+      next.textContent=action;
+      $('#demo-msg').textContent=scene===0?'3 个结果 · 点击选择':'已选 '+total()+' 项';
+    }
+    list.replaceChildren(...rows);update();
+    next.onclick=()=>{
+      if(next.textContent==='再试一次')return choose(0);
+      if(!scene)return choose(1,list.querySelector('[aria-pressed=true] span').textContent);
+      $('#demo-msg').textContent=scene===1?total()+' 项已打包到 Lanpad.zip':'已恢复 '+total()+' 个窗口';
+      next.textContent='再试一次';
+    };
+    if(!reduced.matches){
+      shell.getAnimations().forEach(a=>a.cancel());
+      shell.animate([{transform:'translateY(10px) scale(.968)'},{transform:'translateY(-2px) scale(1.007)',offset:.63},{transform:'none'}],{duration:410,easing:'cubic-bezier(.2,.74,.3,1)'});
+      rows.forEach((row,j)=>row.animate([{opacity:.2,transform:'translateX(14px)'},{opacity:1,transform:'none'}],{delay:35*j,duration:310,fill:'backwards',easing:'cubic-bezier(.2,1.16,.34,1)'}));
+    }
+  }
+  tabs.forEach((b,i)=>b.onclick=()=>choose(i));
+  choose(0);
+  shell.onpointermove=e=>{
+    if(!reduced.matches)shell.style.setProperty('--light',100*(e.clientX-shell.getBoundingClientRect().left)/shell.offsetWidth+'%');
+  };
+  $('#sample90').onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob(['Lanpad/1\nshelf\n'],{type:'text/plain;charset=utf-8'}));
+    a.download='交付文件.lanplugin';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  };
 }

@@ -38,8 +38,8 @@ void setHub(int id) {
     ui.keyFocus = ui.hover = 0;
     ui.zones.clear();
     animate(hubFocus, float(section(id)), .28f, 4);
-    hubEnter.set(reduced ? 1 : 0);
-    animate(hubEnter, 1, .30f, 4);
+    hubEnter.set(reduced ? 1 : hubEnter.active(t) ? clamp(hubEnter.value(t)*.42f,0.f,.42f) : 0);
+    animate(hubEnter, 1, .36f, 4);
 }
 void paintSettings() {
     ui.zones.clear();
@@ -68,7 +68,10 @@ void paintSettings() {
         r.symbol(tabIcons[i], 48, y, 15, a);
         r.caption(tabs[i], 74, y, 121, 17, a, hub == i ? 600 : 450, 0xffffff, -1);
     }
-    r.caption(L"Lanpad   7.7.2", 112, 640, 165, 13, a * .53f, 450);
+    if(zone(800,centered(113,623,180,43)) && hub<30) r.roundBox(centered(113,623,180,43),14,0xffffff,a*.11f);
+    r.symbol(0xe945,48,623,18,a);
+    r.caption(L"效率中心",74,623+downAmount(800),121,17,a,600,0xffffff,-1);
+    r.caption(L"Lanpad   9.0.0", 112, 655, 165, 12, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
@@ -77,7 +80,7 @@ void paintSettings() {
         L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",       L"主题与桌面",
         L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",   L"创意工作流",
         L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录", L"应用资料库",
-        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源"};
+        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源", L"效率中心",L"智能工作区",L"文件中转站",L"桌面岛与剪贴板",L"外观与社区",L"本地扩展",L"窗口管理"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -165,7 +168,10 @@ void paintSettings() {
         r.roundBox(b, 15, 0xffffff, .135f * a, .9f);
         float w = 520.f / names.size();
         int part = first == 50 ? 2 : first == 26 ? 1 : 3;
-        auto fill = centered(249 + w * (ui.selection[part].value(t) + .5f), y, w - 3, 38);
+        // 切换时沿速度方向拉伸，靠近终点自动收圆。
+        float flow = reduced?0:min(18.f,abs(ui.selection[part].state(t).second)*.85f);
+        auto fill = centered(249 + w * (ui.selection[part].value(t) + .5f), y, w - 3 + flow, 38-flow*.12f);
+        r.gradient(fill,12,0xf0faff,0x8fcaff,.16f*a,.025f*a,true);
         r.roundBox(fill, 12, 0xffffff, .24f * a);
         r.roundBox(fill, 12, 0xffffff, .31f * a, .9f);
         for (int j = 0; j < int(names.size()); j++) {
@@ -506,6 +512,8 @@ void paintSettings() {
         row(730,526,L"文件搜索与预览",diskSearch&&sources.drives?L"全盘索引":L"已关闭");
         group(576, 66);
         row(285, 608, L"创意工作流", L"应用与工程");
+    } else if (hub>=30) {
+#include "center_view90.inl"
     } else if (hub == 29) {
 #include "perf_view77.inl"
     } else if (hub == 28) {
@@ -516,7 +524,7 @@ void paintSettings() {
         if(files60)for(auto &d:files60->scope.roots)disks+=d.root_name().wstring()+L"  ";
         row(471,197,disks.empty()?L"索引状态":disks,wstring(status60)+(files60?L"    "+to_wstring(files60->count.load())+L" 项":L""),false);
         choices(732,fileMode,273,{L"节能",L"均衡",L"极速"});
-        caption(!sources.drives?L"请先在应用来源中开启全盘扫描。":fileMode==2?L"内存充足时预读，最多 8 个查询线程，会增加内存使用。":fileMode==0?L"单线程检索，降低搜索时的 CPU 占用。":L"按需读取本地索引，最多使用 5 个查询线程。",318);
+        caption(!sources.drives?L"请先在应用来源中开启全盘扫描。":fileMode==2?L"内存充足时预读，最多 8 个查询线程，会增加内存使用。":fileMode==0?L"单线程检索，降低搜索时的 CPU 占用。":L"按需读取本地索引，最多使用 7 个查询线程。",318);
         group(351,117);
         row(735,381,L"联动已运行的 Everything",linkEverything?L"开启":L"关闭");
         row(736,437,L"自动静音预览视频",autoVideo?L"开启":L"关闭");
@@ -697,6 +705,7 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
+    if(id>=800){action90(id);return;}
     if (id == 739) {
         setHub(29);
         return;
@@ -980,7 +989,7 @@ void hubAction(int id) {
         notice(L"已恢复初始外观、布局参数和交互偏好");
         break;
     case 226:
-        setHub(hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
+        setHub(hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
         break;
     case 221:
         setHub(10);

@@ -44,39 +44,42 @@ def details(v):
         base = "6.6.0" if v == "6.9.0" else "6.9.0"
         lines.append(f'相较 {base}，唤醒准备时间缩短 {drop(metric(base,"wake_ms"),wake)}。')
     if v == "7.7.2":
-        lines.append(f'相比 6.9.0，深度休眠私有提交量增加 {short-metric("6.9.0","commit_MiB"):.2f} MiB，继续释放缓存后降至 {long:.2f} MiB。')
-    if v.startswith("7.7."):
+        lines.append(f'相比 6.9.0，深度休眠私有提交量增加 {metric(v,"commit_MiB")-metric("6.9.0","commit_MiB"):.2f} MiB，继续释放缓存后降至 {metric(v,"long_commit_MiB"):.2f} MiB。')
+    if v=="9.0.0":
+        lines.append(f"相较 7.7.2，搜索中位耗时缩短 {search_gain}，唤醒准备耗时缩短 {wake_gain}。{trade}")
+        lines.append(f'释放缓存后私有提交量从 {metric("7.7.2","long_commit_MiB"):.2f} MiB 变为 {long:.2f} MiB。')
+    if v.startswith("7.7.") or v=="9.0.0":
         lines.append(f'单列切换预览的 129 帧测试未发现裁切，帧耗时 P95 为 {metric(v,"preview_p95_ms"):.2f} ms。')
     return "".join(lines)
 
 
-gpu_versions = ["6.6.0", "6.9.0", "7.7.0", "7.7.1", "7.7.2"]
+gpu_versions = ["6.6.0", "6.9.0", "7.7.0", "7.7.1", "7.7.2", "9.0.0"]
 def series(field, group="gpu"):
     return [(v, metric(v,field,group)) for v in gpu_versions]
 
 
 mid, tail, disk = [series(field,"search") for field in ("median_ms","p95_ms","disk_MiB")]
 wake, commit = series("wake_ms"), series("commit_MiB")
-short, long = commit[-1][1], metric("7.7.2","long_commit_MiB")
-search_gain = drop(mid[1][1],mid[-1][1])
-wake_gain = drop(wake[1][1],wake[-1][1])
-trade = f"同一批文件名的索引从 {disk[1][1]:.2f} MiB 增至 {disk[-1][1]:.2f} MiB，多占 {disk[-1][1]-disk[1][1]:.2f} MiB 磁盘空间。"
+short, long = commit[-1][1], metric(gpu_versions[-1],"long_commit_MiB")
+search_gain = drop(mid[-2][1],mid[-1][1])
+wake_gain = drop(wake[-2][1],wake[-1][1])
+trade = f"同一批文件名的索引从 {disk[-2][1]:.2f} MiB 降至 {disk[-1][1]:.2f} MiB，节省 {disk[-2][1]-disk[-1][1]:.2f} MiB 磁盘空间。"
 panels = [
-    ("搜索","搜索中位耗时","ms",mid,search_gain+" ↓","搜索耗时相较 6.9.0 降低",
-     "在 500 万条模拟记录中，7.7.2 用分块索引跳过不相关的文件名。"+trade),
-    ("P95","搜索耗时 P95","ms",tail,drop(tail[1][1],tail[-1][1])+" ↓","P95 耗时相较 6.9.0 降低",
+    ("搜索","搜索中位耗时","ms",mid,search_gain+" ↓","搜索耗时相较 7.7.2 降低",
+     "在 500 万条模拟记录中，9.0 缩小字符索引并减少候选结果的重复排序。"+trade),
+    ("P95","搜索耗时 P95","ms",tail,drop(tail[-2][1],tail[-1][1])+" ↓","P95 耗时相较 7.7.2 降低",
      "P95 反映较慢的那部分查询。每轮将 60 次查询按耗时排序，取第 57 次，再取三轮中位数。"),
-    ("唤醒","深度休眠后的唤醒准备","ms",wake,wake_gain+" ↓","唤醒耗时相较 6.9.0 降低",
-     "从深度休眠开始恢复，到图形设备、壁纸和首页图标就绪。未计入键盘响应、开启动画和显示器刷新。"),
-    ("内存","7.7.2 私有提交量","MiB",[("深度休眠",short),("释放缓存后",long)],drop(short,long)+" ↓","长期休眠后私有提交量下降",
-     f"相比 6.9.0，深度休眠私有提交量增加 {short-metric("6.9.0","commit_MiB"):.2f} MiB。7.7.2 的休眠私有工作集为 {metric('7.7.2','private_ws_MiB'):.2f} MiB。图中显示进程申请的私有提交量，和实际驻留在物理内存中的工作集口径不同。"),
+    ("唤醒","深度休眠后的唤醒准备","ms",wake,wake_gain+" ↓","唤醒耗时相较 7.7.2 降低",
+     "从深度休眠开始恢复，到图形设备、壁纸、首页图标就绪并提交隐藏窗口首帧。未计入键盘响应、开启动画和显示器刷新。"),
+    ("内存","9.0.0 私有提交量","MiB",[("深度休眠",short),("释放缓存后",long)],drop(short,long)+" ↓","长期休眠后私有提交量下降",
+     f"7.7.2 和 9.0.0 释放缓存后的私有提交量分别为 {metric("7.7.2","long_commit_MiB"):.2f} 和 {long:.2f} MiB。均衡模式提前 60 秒释放图形缓存。9.0 休眠私有工作集为 {metric("9.0.0","private_ws_MiB"):.2f} MiB，工作集和提交量口径不同。"),
     ("渲染","双栏预览帧耗时 P95","ms",[(v,metric(v,"preview_p95_ms")) for v in gpu_versions[2:]],"129 帧","每轮预览测试均未检出裁切",
      "在 165 Hz 屏幕上用隐藏窗口切换单列和双栏，统计每帧绘制与提交耗时。此项测试不能推算屏幕实际帧率。")
 ]
 methods = [
     "2027 年 1 月 1 日同机复测。Windows 11 x64，Ryzen 7 7840H，系统可见内存约 63 GiB，2560 × 1600，165 Hz。结果受设备、驱动和负载影响。",
-    "搜索分两组交替复测，每版 3 轮。6.6.0、6.9.0、7.7.2 为一组，7.7.0、7.7.1 为补测组。每轮在 500 万条模拟记录上预热一次，再用 6 种查询各测 10 次，最多提取 512 项。只计索引匹配和提取，不含建库、窗口绘制或文件解码。中位耗时沿用程序排序后第 31 项，P95 取第 57 项，表中取三轮各指标中位数。",
-    "唤醒和内存用 28 个示例应用、隐藏窗口与内置 GPU 测试，每版 3 轮取中位数。程序主动进入深度休眠，400 ms 后采样，再测绘制资源恢复时间。长期休眠数据由测试主动释放缓存后采样。私有提交量不含共享页或独立显存。",
+    "搜索每版 3 轮。9.0.0 单独复测，旧版保留同机历史样本。6.6.0、6.9.0、7.7.2 为一组，7.7.0、7.7.1 为补测组。每轮在 500 万条模拟记录上预热一次，再用 6 种查询各测 10 次，最多提取 512 项。只计索引匹配和提取，不含建库、窗口绘制或文件解码。中位耗时沿用程序排序后第 31 项，P95 取第 57 项，表中取三轮各指标中位数。",
+    "唤醒和内存用 28 个示例应用、隐藏窗口与内置 GPU 测试，每版 3 轮取中位数。程序主动进入深度休眠，400 ms 后采样，再测绘制资源恢复时间。工作集测试包括约 1 MiB 统计缓冲区。长期休眠数据由测试主动释放缓存后采样。私有提交量不含共享页或独立显存。",
     "版本号对应公开发行版。日期为北京时间，安装包大小取 GitHub Release 的 Windows x64 文件，1 MiB 等于 1,048,576 字节。缺少同条件对照的版本只列可核实的指标。"
 ]
 
@@ -124,9 +127,9 @@ def table():
 
 def summary():
     yield "## 性能实测与版本记录\n"
-    yield f"从 6.9.0 到 7.7.2，500 万条模拟记录的搜索中位耗时缩短 **{search_gain}**。另用 28 个示例应用测试，深度休眠后的唤醒准备时间缩短 **{wake_gain}**。{trade}\n"
+    yield f"从 7.7.2 到 9.0.0，500 万条模拟记录的搜索中位耗时缩短 **{search_gain}**。另用 28 个示例应用测试，深度休眠后的唤醒准备时间缩短 **{wake_gain}**。{trade}\n"
     yield from table()
-    yield f"\n三轮取中位数。搜索只计匹配和结果提取，唤醒只计绘制资源准备。7.7.2 长期休眠释放缓存后，私有提交量降至 {long:.2f} MiB。7.7.1 和 7.7.2 沿用 7.7.0 的搜索核心，补丁版本间的波动不代表搜索算法变化。\n"
+    yield f"\n三轮取中位数。搜索只计匹配和结果提取，唤醒计入隐藏窗口资源准备与首帧提交。长期休眠释放缓存后，私有提交量从 7.7.2 的 {metric('7.7.2','long_commit_MiB'):.2f} MiB 变为 9.0.0 的 {long:.2f} MiB。7.7.1 和 7.7.2 沿用 7.7.0 的搜索核心，补丁版本间的波动不代表搜索算法变化。\n"
     yield f"[全部 {len(versions)} 个版本与测试方法](CHANGELOG.md) · [交互图表](https://lanpad.yhclai.cn/#performance) · [分轮数据](tools/benchmarks.json)"
 
 

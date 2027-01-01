@@ -80,7 +80,13 @@ def main():
         if days:
             now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
             totals = {key: sum(day[key] for day in days.values()) for key in ("views","downloads")}
-            save(WEB / "stats.json", dict(totals, since=min(days), updated=now.isoformat(timespec="minutes")), 0o644)
+            trend = []
+            for offset in range(6,-1,-1):
+                day = (now.date()-dt.timedelta(days=offset)).isoformat()
+                if day >= min(days):
+                    point = days.get(day, {})
+                    trend.append(dict(date=day, views=point.get("views",0), downloads=point.get("downloads",0)))
+            save(WEB / "stats.json", dict(totals, trend=trend, since=min(days), updated=now.isoformat(timespec="minutes")), 0o644)
 
 
 if __name__ == "__main__":

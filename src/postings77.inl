@@ -17,7 +17,7 @@ struct Postings {
     static size_t words(unsigned rows) {
         if (rows < 2048)
             return 0;
-        return 2ull * buckets * ((rows + group - 1) / group) + 71ull * ((rows + 127) / 128);
+        return 2ull * buckets * ((rows + group - 1) / group) + 39ull * ((rows + 127) / 128);
     }
     static unsigned bucket(unsigned value) { return (value * 2654435761u) >> 21; }
     template <class Emit> static void grams(string_view key, Emit emit) {
@@ -43,7 +43,9 @@ struct Postings {
                             : c == '_'             ? 29
                             : c >= '0' && c <= '9' ? 30
                                                    : 31;
-            mask |= 1u << slot;
+            // Two symbols may share a plane. A final literal check rejects collisions.
+            // Keep non-ASCII isolated from all Latin entries.
+            mask |= 1u << (slot==26 ? 15 : slot%15);
         }
         return mask;
     }
@@ -55,7 +57,7 @@ struct Postings {
         if (!bits)
             return;
         auto plane = owned.data() + 2 * buckets * ((rows + group - 1) / group);
-        auto summary = plane + 64 * ((rows + 127) / 128);
+        auto summary = plane + 32 * ((rows + 127) / 128);
         Summary a{};
         for (unsigned i = 0; i < rows; ++i) {
             auto &r = records[i];
@@ -76,7 +78,7 @@ struct Postings {
             auto p = owned.data() + 2 * buckets * (i / group) + ((i >> 13) & 1);
             auto bit = 1ull << ((i >> 7) & 63);
             grams(r.text(chars), [&](unsigned b) { p[2 * b] |= bit; });
-            auto block = plane + 64 * (i / 128) + ((i >> 6) & 1);
+            auto block = plane + 32 * (i / 128) + ((i >> 6) & 1);
             for (auto mask = alphabet(r.text(chars)); mask; mask &= mask - 1)
                 block[2 * std::countr_zero(mask)] |= 1ull << (i & 63);
         }
@@ -117,7 +119,7 @@ struct Postings {
                         return false;
                     uint64_t hits[2];
                     _mm_storeu_si128((__m128i *)hits,
-                                     intersect(planes + 64 * block, plan.planes, plan.count));
+                                     intersect(planes + 32 * block, plan.planes, plan.count));
                     for (unsigned k = 0; k < 2; ++k)
                         for (auto set = hits[k]; set; set &= set - 1) {
                             unsigned row = block * 128 + k * 64 + std::countr_zero(set);

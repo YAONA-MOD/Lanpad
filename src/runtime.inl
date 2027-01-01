@@ -83,6 +83,7 @@ void draw() {
 HANDLE lowMemory77 = nullptr;
 bool pressureHandled77 = false, standby77 = false;
 LensPass::Programs programs;
+ComPtr<IDCompositionDevice> composition90;
 double lastWake77 = -1;
 int previousIdle77 = -1;
 // Rebind at most 48 existing icon textures, without a CPU readback. The
@@ -91,6 +92,7 @@ map<wstring, ComPtr<IDXGISurface>> restingIcons;
 unsigned restingGeneration = 0;
 void forgetDevice() {
     restingIcons.clear();
+    composition90.Reset();
     programs = {};
     restingWall = {};
     parked.Reset();
@@ -149,7 +151,7 @@ void standby() {
     releaseSearchView();
     index.terms.clear();
     standby77 = true;
-    engine60.retireCache(memoryTight() || fileMode == 0);
+    engine60.retireCache(memoryTight() || fileMode != 2);
     if (!r.dc) {
         if (memoryTight()) {
             forgetDevice();
@@ -194,7 +196,9 @@ void deepIdle() {
             }
         }
         if (win)
-            SetTimer(win, 98, fileMode == 2 ? 480000 : 120000, nullptr);
+            SetTimer(win, 98, fileMode == 2 ? 240000 : 60000, nullptr);
+        // Retain the composition connection, never its window or back buffers.
+        if(r.comp && !r.software) composition90=r.comp;
         parked = r.gpu;
         restingWall = r.saveWall();
     }

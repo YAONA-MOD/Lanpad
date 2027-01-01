@@ -280,7 +280,7 @@ void openFileMenu(int i, P p) {
 }
 Box actionsBox() const {
     auto b = spotBox();
-    float h = rename66 ? 146.f : 212.f;
+    float h = rename66 ? 146.f : 253.f;
     float top = quick ? 70.f : b.top + 8;
     return centered(clamp(menuPoint.x, b.left + 188, b.right - 188),
                     clamp(menuPoint.y + 56, top + h * .5f, max(top + h * .5f, b.bottom - h * .5f - 9)), 354,
@@ -291,7 +291,7 @@ Box actionCell(int j) const {
     return centered(b.left + 93 + 168 * (j % 2), b.top + (rename66 ? 115.f : 61 + 41.f * (j / 2)), 163, 37);
 }
 int fileMenuHit(P p) const {
-    for (int i = 0; i < (rename66 ? 2 : 8); i++)
+    for (int i = 0; i < (rename66 ? 2 : 10); i++)
         if (inside(actionCell(i), p))
             return i;
     return -1;
@@ -304,6 +304,7 @@ void fileAction(int op) {
         return;
     }
     auto first = paths.front();
+    if(op>=8){closeFileMenu();if(op==8)addShelf90(paths);else action90(802);return;}
     if (op == 5 && !rename66) {
         if (paths.size() != 1)
             return;
@@ -407,9 +408,9 @@ void paintFileMenu() {
         r.caption(renameValue + composition + L"│", b.left + 25, b.top + 63, 296, 16, a, 470, 0xffffff, -1);
     }
     const wchar_t *labels[] = {L"复制文件", L"复制路径", L"复制图片", L"打开位置",
-                               L"收藏",     L"重命名",   L"移动到…",  L"移到回收站"};
-    const wchar_t icons[] = {0xe8c8, 0xe71b, 0xeb9f, 0xe8b7, 0xe734, 0xe8ac, 0xe8de, 0xe74d};
-    for (int j = 0; j < (rename66 ? 2 : 8); j++) {
+                               L"收藏",     L"重命名",   L"移动到…",  L"移到回收站", L"加入中转站",L"打开中转站"};
+    const wchar_t icons[] = {0xe8c8, 0xe71b, 0xeb9f, 0xe8b7, 0xe734, 0xe8ac, 0xe8de, 0xe74d, 0xe710,0xe8b7};
+    for (int j = 0; j < (rename66 ? 2 : 10); j++) {
         auto cell = actionCell(j);
         float y = Chrome::midY(cell);
         bool disabled = !rename66 && ((n > 1 && (j == 2 || j == 3 || j == 5)) ||

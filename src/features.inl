@@ -380,6 +380,7 @@ void conceal(const wstring &k, bool hideItem) {
     notice(hideItem ? L"已隐藏，可在设置的「应用管理」中恢复" : L"已恢复显示");
 }
 void recordLaunch(const wstring &k) {
+    learn90(k);
     if(newKeys.erase(k))saveNew();
     erase(recent, k);
     recent.insert(recent.begin(), k);

@@ -7,9 +7,9 @@ int barGap = -1;
 map<wstring, Motion> entrances;
 Motion dockGrowth, barSettle;
 bool barShifted = false;
-void updateRunning() {
-    if (!opt[Dock] || test || (!visible && !desktopBar) || quick || captured || !dockDown.empty() ||
-        barMoving || peekPressed >= 0)
+void updateRunning(bool force=false) {
+    if (test || (!force && (!opt[Dock] || (!visible && !desktopBar) || quick || captured || !dockDown.empty() ||
+        barMoving || peekPressed >= 0)))
         return;
     map<wstring, WindowList> paths;
     EnumWindows(

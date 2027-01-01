@@ -65,9 +65,25 @@ int wmain(int argc, wchar_t **argv) {
         Store s;
         s.scope = scope;
         s.rebuild({});
+        check(Query(L"昨天修改的PSD",0).ext==".psd" && Query(L"这周下载的压缩包",0).archiveOnly &&
+              Query(L"微信收到的图片",0).wechatOnly, "date, design, download and chat intents");
         auto lookupFile = [&](wstring q, int tab = 0) {
             return lookupPages(s.copy(), Query(q, tab), 512, 1, [] { return false; });
         };
+        {
+            auto samples=dataDir/L"intent90";
+            auto chat=samples/L"xwechat_files"/L"people";
+            fs::create_directories(chat);
+            ofstream(chat/L"holiday.jpg")<<"chat";
+            ofstream(samples/L"other.jpg")<<"other";
+            ofstream(samples/L"photo.7Z")<<"archive";
+            ofstream(samples/L"photo.zip.txt")<<"text";
+            Store cases;
+            cases.scope={{samples},{},dataDir/L"intent.bin"};
+            cases.rebuild({});
+            auto find90=[&](wstring term){return lookupPages(cases.copy(),Query(term,0),512,1,[]{return false;});};
+            check(find90(L"微信收到的图片").total==1&&find90(L"压缩包").total==1,"chat folder and archive results");
+        }
         check(s.count == 4, "recursive enumeration and omissions");
         check(lookupFile(L"新年 mp4").total == 1 && lookupFile(L"@图片").total == 1,
               "media type and multiple terms");

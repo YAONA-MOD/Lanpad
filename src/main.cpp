@@ -9,6 +9,8 @@
 #include <shellapi.h>
 #include <psapi.h>
 #include <appmodel.h>
+#include <commdlg.h>
+#pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "psapi.lib")
 #include "catalog.h"
@@ -418,7 +420,7 @@ struct Pad {
             reducedSub = sub;
             reducedPageFrom = roundf(m.value(t));
         }
-        animate(m, float(p), PageTime, 3);
+        animate(m, float(p), PageTime - .08f*min(1.f,abs(velocity)/4.f), 3);
         fitQuick();
         if (win && !test && !sub)
             SetTimer(win, 65, 165, nullptr);
@@ -1068,6 +1070,10 @@ struct Pad {
         if (i < 0 || i >= int(items.size()))
             return;
         auto k = items[i];
+        if (index.extra.contains(k) && k.starts_with(L"\x1f" L"action90")) {
+            action90(_wtoi(k.c_str()+9));
+            return;
+        }
         if(metadata.contains(k)&&files60&&!files60->scope.visible(metadata.at(k).path)){notice(L"文件已移动或不可用");sendFiles();return;}
         if (index.extra.contains(k)) {
             launchExtra(index.extra.at(k));
@@ -1773,7 +1779,9 @@ struct Pad {
         if (slide) {
             float d = dx + (t - lastDrag < .10 ? clamp(vx, -3000.f, 3000.f) * .135f : 0);
             float release = t - lastDrag < .1 ? clamp(-vx / g.span, -4.f, 4.f) : 0.f;
-            int dest = int(round(dragStart)) + (abs(d) > g.span * .18f ? (d > 0 ? -1 : 1) : 0);
+            // 快甩按速度预测落点，慢拖保留距离阈值，反向拖回时抵消惯性。
+            float projected=d/g.span-release*.065f;
+            int dest=int(round(dragStart))+(abs(projected)>.18f?(projected>0?-1:1):0);
             if (catchPage)
                 dest = int(round(dragStart - d / g.span));
             gotoPage(dest, release);
@@ -1854,6 +1862,7 @@ struct Pad {
             back();
     }
 #include "editor.inl"
+#include "center90.inl"
 #include "panels.inl"
     void externalCommand(unsigned id, wstring key, const Keys &targets) {
         if (id == 15) {
@@ -1943,7 +1952,7 @@ struct Pad {
             return;
         auto b = info.rcMonitor;
         auto firstTiles = startTiles(true);
-        r.init(win, b.right - b.left, b.bottom - b.top, false, activeScreen, parked.Get(), &programs);
+        r.init(win, b.right - b.left, b.bottom - b.top, false, activeScreen, parked.Get(), &programs, composition90.Get());
         double deviceEnd = now();
         restoreBackground();
         if (log)
@@ -1994,7 +2003,7 @@ struct Pad {
         if (!r.dc || w != r.width || h != r.height || lastScreen != activeScreen) {
             r = Renderer{};
             auto firstTiles = startTiles(true);
-            r.init(win, w, h, false, activeScreen, parked.Get(), &programs);
+            r.init(win, w, h, false, activeScreen, parked.Get(), &programs, composition90.Get());
             restoreBackground();
             finishTiles(move(firstTiles));
         }
@@ -2018,7 +2027,7 @@ struct Pad {
             setupLight({(pt.x - b.left) / r.unit, (pt.y - b.top) / r.unit});
         } else {
             SetWindowPos(win, HWND_TOPMOST, b.left, b.top, w, h, SWP_NOACTIVATE);
-            updateRunning();
+            if(opt[Dock])SetTimer(win,69,460,nullptr);
         }
         draw();
         ShowWindow(win, SW_SHOW);
@@ -2130,6 +2139,8 @@ struct Pad {
             cardAction();
             return 0;
         case WM_DESTROY:
+            if(island90) DestroyWindow(island90);
+            RemoveClipboardFormatListener(win);
             releaseCard.close();
             if(files60)files60->builder.request_stop();
             clearThumb();
@@ -2284,7 +2295,11 @@ struct Pad {
         case finder::Changed:
             receiveFiles();
             return 0;
+        case WM_CLIPBOARDUPDATE: captureClip90(); return 0;
         case WM_TIMER:
+            if(w==103){finishExtension90();return 0;}
+            if(w==101){restore90(); return 0;}
+            if(w==102){finishShelf90();return 0;}
             if (w == 98) {
                 KillTimer(win, 98);
                 expireGraphics();
@@ -2399,6 +2414,7 @@ struct Pad {
             }
             KillTimer(win, w);
             if (w == 69) {
+                KillTimer(win,69);
                 if ((visible || desktopBar) && opt[Dock] && !quick) {
                     updateRunning();
                     SetTimer(win, 69, 3500, nullptr);
@@ -3106,6 +3122,7 @@ int verify() {
 #include "verify53.inl"
 #include "verify54.inl"
 #include "verify60.inl"
+#include "verify90.inl"
     auto original = dataDir;
     dataDir = outDir / L"roundtrip";
     fs::create_directories(dataDir);
@@ -3124,6 +3141,8 @@ int run(HINSTANCE instance, wstring args) {
     wchar_t path[32768];
     GetModuleFileNameW(nullptr, path, 32768);
     home = fs::path(path).parent_path();
+    if(args.starts_with(L"--read-plugin90 \"")&&args.ends_with(L'"')&&args.size()>18)
+        return pad.parseExtension90(args.substr(17,args.size()-18));
     if (args.starts_with(L"--apply "))
         return release::apply(path, args);
     bool upgraded = args == L"--updated" || args == L"--updated-tray";
@@ -3272,6 +3291,7 @@ int run(HINSTANCE instance, wstring args) {
     if (!win)
         throw E_FAIL;
     if (!profileGPU) {
+        if(args != L"--smoke")pad.init90();
         pad.registerKeys();
         pad.tray(true);
     }

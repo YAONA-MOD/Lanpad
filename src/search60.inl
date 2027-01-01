@@ -188,6 +188,7 @@ bool frameReady = false, skipSpace = false, keyboardFile = false, mediaDrag = fa
 wstring photoPath;
 Motion sideOpen, photoShow, zoom60, artShow;
 P pan60 = {}, grab60 = {};
+Motion orbit90;
 int pdfPage = 0, lineTop = 0, frameIndex = -1;
 double nextImage = 0;
 void releaseMedia() {
@@ -199,7 +200,7 @@ void releaseMedia() {
     videoArt.Reset();
     photoArt.Reset();
     frameReady = false;
-    pdfPage = lineTop = 0;
+    pdfPage = lineTop = 0;orbit90.set(.4f);
     frameIndex = -1;
     zoom60.set(1);
     pan60 = {};
@@ -317,7 +318,7 @@ static Loaded60 load60(wstring path, finder::Type type, int page, bool still, bo
         item.content = preview::load(path, page, type == finder::Folder, type == finder::Audio, still);
         if (type == finder::Picture || type == finder::Video)
             item.content.detail = preview::details(path, type == finder::Video);
-        if (item.content.images.empty() && item.content.lines.empty() && type != finder::Folder &&
+        if (item.content.images.empty() && item.content.lines.empty() && item.content.mesh.empty() && type != finder::Folder &&
             type != finder::Audio && (!item.player || type != finder::Video || !play || still)) {
             auto img = thumbnail(path, true);
             if (!img.pixels.empty())
@@ -422,6 +423,9 @@ void syncPreview() {
         auto &img = c.images[frameIndex];
         if (!frameIndex)
             setTint(img);
+        if(!frameIndex&&!img.pixels.empty()){
+            for(int j=0;j<6;j++)c.palette.push_back(img.pixels[img.pixels.size()*(j*2+1)/12]);
+        }
         photoArt = r.bitmap(img.w, img.h, img.pixels.data());
         nextImage = t + (frameIndex < int(c.delays.size()) ? c.delays[frameIndex] * .001 : .10);
         if (c.images.size() == 1)
@@ -573,7 +577,19 @@ void paintPhoto(Box b) {
         if (u >= 1)
             priorImage.Reset();
     }
-    if (img) {
+    if(!content.mesh.empty()){
+        float theta=orbit90.value(t),s=sinf(theta),c=cosf(theta),meshScale=min(aw,ah)*.61f;
+        auto project90=[&](const auto &pt)->P{
+            float dx=c*pt[0]-s*pt[2],dz=s*pt[0]+c*pt[2];
+            return {Chrome::midX(art)+dx*meshScale,mid+(.38f*dz-.92f*pt[1])*meshScale};
+        };
+        r.dc->PushAxisAlignedClip(art,D2D1_ANTIALIAS_MODE_ALIASED);
+        for(size_t i=0;i+2<content.mesh.size();i+=3)for(int j=0;j<3;j++){
+            auto p=project90(content.mesh[i+j]),q=project90(content.mesh[i+(j+1)%3]);
+            r.line(p.x,p.y,q.x,q.y,1,alpha*.63f,0x9edfff);
+        }
+        r.dc->PopAxisAlignedClip();
+    } else if (img) {
         float z = zoom60.value(t) * (1.f + (reduced ? 0.f : .045f) * (1.f - clamp1(artShow.value(t))));
         auto dest = art;
         if (big && priorImage) {
@@ -587,11 +603,31 @@ void paintPhoto(Box b) {
         }
         if (crop)
             r.roundBox(art, 17, 0xffffff, .22f * a, 1.f);
+        if(!content.lines.empty()){
+            r.roundBox(RectF(art.left+8,art.bottom-78,art.right-8,art.bottom-8),12,0x09182a,alpha*.81f);
+            for(int i=0;i<3&&i+lineTop<int(content.lines.size());i++)
+                r.caption(content.lines[lineTop+i],art.left+22,art.bottom-64+21*i,aw-47,13,alpha,480,0xffffff,-1);
+        }else if(big&&!content.palette.empty()&&!player){
+            auto &pixels=content.palette;
+            for(int i=0;i<6&&!pixels.empty();i++){
+                auto color=pixels[i];
+                r.circle(art.left+28+25*i,art.bottom-24,10,alpha,0,color&0xffffff);
+                r.circle(art.left+28+25*i,art.bottom-24,10,alpha*.58f,1);
+            }
+        }
     } else if (!content.lines.empty()) {
         int n = int((ah - 25) / 22);
         for (int i = 0; i < n && i + lineTop < int(content.lines.size()); i++)
+        {
+            auto &line=content.lines[i+lineTop];
+            auto begin=line.find_first_not_of(L" \t");
+            auto code=wstring_view(line).substr(begin==line.npos?0:begin);
+            UINT ink=!content.code?0xffffff:code.starts_with(L"//")||code.starts_with(L"#")?0x9bd9a3:
+                code.starts_with(L"def ")||code.starts_with(L"class ")||code.starts_with(L"import ")||code.starts_with(L"function ")?0xe4baff:
+                code.find(L'"')!=code.npos?0xffd7a0:0xc5e7ff;
             r.caption(content.lines[i + lineTop], art.left + 17, art.top + 24 + 22 * i, aw - 34, 14, alpha,
-                      430, 0xffffff, -1);
+                      430, ink, -1);
+        }
     } else if (!content.wave.empty()) {
         float dx = (aw - 42) / 64;
         for (int i = 0; i < 64; i++)
@@ -674,10 +710,11 @@ void previewWheel(int d) {
             pan60 = {};
             wakeUntil = max(wakeUntil, t + .15);
         }
+    } else if (!c.mesh.empty()) {animate(orbit90,orbit90.to+(d>0?.35f:-.35f),.29f,4);
     } else if (!c.lines.empty()) {
         auto b = canvas60();
         lineTop = clamp(lineTop + (d < 0 ? 3 : -3), 0,
-                        max(0, int(c.lines.size()) - int((b.bottom - b.top - 25) / 22)));
+                        max(0, int(c.lines.size()) - (!photoArt?int((b.bottom - b.top - 25) / 22):3)));
     } else if (photoArt || videoArt)
         animate(zoom60, clamp(zoom60.to * (d > 0 ? 1.26f : 1 / 1.26f), 1.f, 6.f), .26f, 4);
 }

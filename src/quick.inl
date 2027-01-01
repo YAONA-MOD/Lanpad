@@ -22,6 +22,7 @@ Keys suggestions() {
             if (out.size() < 3 && (q != best || queryUses[best] <= 1))
                 addQuery(q, L"最近搜索");
     }
+    if(auto next=next90();!next.empty())add(next);
     for (auto &k : recent)
         add(k);
     for (auto &k : pins)
@@ -236,6 +237,7 @@ void quickAction(UINT vk, int n) {
         return;
     }
     if (vk == 'C') {
+        if(k.starts_with(L"\x1f" L"action90")&&_wtoi(k.c_str()+9)>=1000){action90(_wtoi(k.c_str()+9));return;}
         launchExtra({value, L"", L"", 0});
         return;
     }

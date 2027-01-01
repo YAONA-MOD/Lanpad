@@ -85,6 +85,7 @@ Keys matches() {
             auto it = index.extra.find(key);
             return it != index.extra.end() && fs::path(it->second.path).is_absolute();
         });
+    if (!resultGroup) add90(keys);
     if (query.starts_with(L">")) {
         auto raw = lookup::compact(query.substr(1));
         for (int i = 2; i >= 0; --i) {
@@ -318,7 +319,7 @@ void launchExtra(const lookup::Extra &e) {
             if (h)
                 GlobalFree(h);
             else {
-                rememberQuery();
+                if(e.kind!=L"临时文本")rememberQuery();
                 notice(L"已复制到剪贴板");
                 return;
             }

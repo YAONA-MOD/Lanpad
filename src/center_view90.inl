@@ -1,0 +1,101 @@
+if (hub == 30) {
+    caption(L"打开全局搜索，输入下方任意功能名也可以直达", 116);
+    const wchar_t *titles[] = {L"智能工作区", L"文件中转站", L"桌面岛与剪贴板",
+                               L"外观与社区", L"本地扩展",   L"窗口管理"};
+    const wchar_t *tips[] = {L"窗口布局与工程一起恢复", L"整理、打包、转换图片",   L"媒体、专注与临时文本",
+                             L"分享主题和图标包",       L"只调用已授权的内置指令", L"分屏、居中与跨屏移动"};
+    const wchar_t glyphs[] = {0xe8a7, 0xe8b7, 0xe916, 0xe790, 0xe945, 0xe7f4};
+    for (int j = 0; j < 6; j++) {
+        int id = 801 + j;
+        float x = 373 + 272 * (j % 2), y = 202 + 131 * (j / 2);
+        auto b = centered(x, y, 256, 115);
+        bool hot = zone(id, b);
+        y += downAmount(id);
+        b = centered(x, y, 256, 115);
+        r.gradient(b, 20, tabColors[j], 0x122342, a * (hot ? .37f : .20f), a * .39f, true);
+        r.roundBox(b, 20, 0xffffff, a * (hot ? .36f : .16f), .9f);
+        r.roundBox(centered(x - 86, y - 14, 43, 43), 14, tabColors[j], a * .87f);
+        r.symbol(glyphs[j], x - 86, y - 14, 22, a);
+        r.caption(titles[j], x - 51, y - 14, 145, 18, a, 600, 0xffffff, -1);
+        r.symbol(0xe76c, x + 103, y - 14, 12, a * .72f);
+        r.caption(tips[j], x - 104, y + 28, 220, 14, a * .78f, 450, 0xffffff, -1);
+    }
+    group(554, 60);
+    row(739, 584, L"性能与资源", L"查看实时状态");
+    caption(L"最近使用的文件与剪贴板内容仅在本机处理", 640);
+} else if (hub == 31) {
+    choices(812, slot90, 131, {L"工作区 1", L"工作区 2", L"工作区 3"});
+    auto &d = desks90[slot90];
+    group(176, 213);
+    row(471, 207, L"上次保存",
+        d.saved ? to_wstring(d.layout.size()) + L" 个窗口  ·  " + to_wstring(d.favorites.size()) + L" 项收藏"
+                : L"尚未保存",
+        false);
+    row(810, 258, L"保存当前布局与 Dock 收藏");
+    row(811, 308, L"恢复窗口并打开同组工程");
+    row(815, 358, L"编辑关联工作流", to_wstring(flows[slot90].size()) + L" 项");
+    caption(L"仅记录已识别应用的窗口位置，最多 16 个。不会保存文档内容。", 420);
+    caption(L"缺少屏幕时自动移回可用区域。恢复前可查看待打开的项目。", 452);
+    button(816, 349, 520, 208, L"清除这组布局");
+} else if (hub == 32) {
+    auto n = int(shelf90.size());
+    managePage = clamp(managePage, 0, max(0, (n - 1) / 6));
+    caption(L"共 " + to_wstring(n) + L" / 64 项  ·  点击条目移除，自动忽略重复路径", 119);
+    group(146, 306);
+    if (!n) {
+        r.symbol(0xe8b7, 509, 253, 42, a * .65f);
+        r.caption(L"从搜索结果右键加入，或将文件拖到桌面岛", 509, 318, 480, 16, a * .78f);
+    }
+    for (int j = 0; j < 6 && j + managePage * 6 < n; j++) {
+        auto f = fs::path(shelf90[j + managePage * 6]);
+        row(880 + j, 173 + 50 * j, f.filename().wstring(), f.parent_path().filename().wstring());
+    }
+    button(820, 302, 483, 114, L"加入文件", true);
+    button(821, 423, 483, 107, L"清空");
+    button(828, 582, 483, 116, L"上一页");
+    button(829, 712, 483, 116, L"下一页");
+    choices(822, -1, 533, {L"复制路径", L"复制文件", L"打包 ZIP"});
+    choices(825, -1, 583, {L"转 PNG", L"转 WebP", L"批量重命名"});
+    caption(task90.valid() ? L"后台处理中…" : L"转换输出到原目录，跳过同名文件。WebP 需自选 FFmpeg。", 633);
+} else if (hub == 33) {
+    group(111, 166);
+    row(830, 143, L"桌面岛", islandOn90 ? L"开启" : L"关闭");
+    row(834, 194, L"专注 25 分钟", timer90 ? L"停止" : L"开启桌面岛并开始");
+    row(833, 245, L"根据本次使用顺序建议下一应用",
+        predict90 ? (historyOn ? L"开启" : L"需开启搜索记录") : L"关闭");
+    caption(L"退出启动台界面后显示在屏幕顶部，悬停展开。全屏演示时隐藏。", 302);
+    group(340, 112);
+    row(831, 370, L"记录最近 20 条纯文本", listening90 ? L"开启" : L"关闭");
+    row(832, 420, L"清除临时剪贴板记录", to_wstring(clips90.size()) + L" 条");
+    caption(L"搜索「剪贴板」查看，回车重新复制。关闭开关或退出时清除。", 483);
+    choices(866, -1, 562, {L"颜色选择器", L"截图", L"计算器"});
+} else if (hub == 34) {
+    group(110, 267);
+    row(844, 142, L"玻璃与色彩");
+    row(842, 193, L"图标包与增强");
+    row(840, 244, L"导入主题");
+    row(841, 295, L"导出当前主题");
+    row(843, 346, L"社区资源与反馈", L"官网");
+    caption(L"主题文件不包含搜索历史、剪贴板或工作区记录。", 411);
+} else if (hub == 35) {
+    caption(L"只接受本地 .lanplugin 快捷指令，每次调用前确认权限", 119);
+    group(148, 330);
+    for (int j = 0; j < int(plugins90.size()); j++)
+        row(850 + j, 181 + j * 52, fs::path(plugins90[j]).stem().wstring(), L"运行");
+    if (plugins90.empty())
+        r.caption(L"还没有添加快捷指令", 509, 307, 425, 16, a * .75f);
+    button(846, 329, 529, 168, L"添加指令", true);
+    button(847, 510, 529, 168, L"全部移除");
+    button(843, 690, 529, 162, L"浏览示例");
+    caption(L"可在全局搜索输入指令名称。禁止执行脚本和外部命令。", 589);
+} else if (hub == 36) {
+    caption(L"调整唤醒启动台之前的可缩放窗口", 120);
+    group(150, 215);
+    row(860, 181, L"左半屏");
+    row(861, 231, L"右半屏");
+    row(862, 281, L"窗口居中");
+    row(863, 331, L"移动到下一屏", to_wstring(screens.size()) + L" 块屏幕");
+    group(395, 116);
+    row(865, 426, L"本机可用空间");
+    row(864, 479, L"关闭所有浏览器", L"需要确认");
+}

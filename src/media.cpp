@@ -23,6 +23,9 @@
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Data.Pdf.h>
+#include <winrt/Windows.Data.Json.h>
+#include <dwrite.h>
+#include <set>
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Media.Playback.h>
@@ -494,6 +497,7 @@ static void psdThumbnail(Content &out) {
         return;
     }
 }
+#include "media90.inl"
 Content load(const std::wstring &path, int page, bool folder, bool audio, bool reduced) {
     Content out;
     out.path = path;
@@ -517,7 +521,29 @@ Content load(const std::wstring &path, int page, bool folder, bool audio, bool r
         }
         auto ext = fs::path(path).extension().wstring();
         CharLowerBuffW(ext.data(), DWORD(ext.size()));
-        if (ext == L".md" || ext == L".txt" || ext == L".log" || ext == L".csv") {
+        if(ext==L".eps"){
+            std::ifstream in(path,std::ios::binary);
+            uint32_t head[7]={};
+            if(!in.read((char*)head,sizeof(head))||head[0]!=0xc6d3d0c5||!head[6]||head[6]>8388608)return out;
+            in.seekg(head[5]);
+            std::vector<uint8_t> tif(head[6]);
+            if(!in.read((char*)tif.data(),tif.size()))return out;
+            Streams::InMemoryRandomAccessStream stream;
+            Streams::DataWriter writer(stream);writer.WriteBytes(tif);
+            writer.StoreAsync().get(); writer.DetachStream();stream.Seek(0);
+            decode(out,stream,false);out.description=L"EPS · 内嵌 TIFF";
+            return out;
+        }
+        if(ext==L".obj"||ext==L".glb"||ext==L".stl"){
+            try{shape90(out,ext);}catch(...){out.mesh.clear();}
+            return out;
+        }
+        if(ext==L".ttf"||ext==L".otf"||ext==L".ttc"){font90(out);return out;}
+        bool office=ext==L".docx"||ext==L".xlsx"||ext==L".pptx";
+        if(office||ext==L".zip"||ext==L".rar"||ext==L".7z"){Archive90 a;a.load(out,office);return out;}
+        static const std::set<std::wstring> code={L".py",L".js",L".ts",L".cpp",L".c",L".cs",L".h",L".html",L".json",L".css",L".rs",L".java",L".xml",L".go",L".tsx",L".ps1",L".inl"};
+        out.code=code.contains(ext);
+        if (out.code || ext == L".md" || ext == L".txt" || ext == L".log" || ext == L".csv") {
             std::ifstream file(path, std::ios::binary);
             std::string buf(65536, 0);
             file.read(buf.data(), buf.size());
@@ -543,7 +569,7 @@ Content load(const std::wstring &path, int page, bool folder, bool audio, bool r
                 for (size_t j = 0; j < line.size() && out.lines.size() < 400; j += 52)
                     out.lines.push_back(line.substr(j, 52));
             }
-            out.description = L"文本预览";
+            out.description = out.code?L"源代码预览":L"文本预览";
             return out;
         }
         if (audio) {
@@ -556,6 +582,7 @@ Content load(const std::wstring &path, int page, bool folder, bool audio, bool r
         }
         if (ext == L".psd" || ext == L".psb") {
             psdThumbnail(out);
+            if(ext==L".psd")layers90(out);
             return out;
         }
         if (ext == L".pdf" || ext == L".ai") {
