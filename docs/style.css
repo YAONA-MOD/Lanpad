@@ -92,7 +92,7 @@ h1 span{display:inline-block;vertical-align:middle;font-size:.8em;line-height:1;
 .art{display:block;width:var(--tile);height:var(--tile);background:url(assets/grid.webp) var(--x) var(--y) / 700% 400% no-repeat;border-radius:24%;filter:drop-shadow(0 5px 5px #06193838);transition:transform var(--panel) var(--spring)}
 .art.folder{display:grid;grid-template-columns:1fr 1fr;gap:9%;padding:11%;background:linear-gradient(155deg,#ffffff96,#d7e3ff55);box-shadow:inset 0 1px 1px #fffe,inset 0 0 0 1px #fff6}
 .folder .art{width:100%;height:100%;filter:none}
-.art.logo{background:url(assets/lan.svg) center/cover}
+.art.logo{border-radius:0;background:url(assets/lan.png?v=772) center/contain no-repeat}
 #pager{height:28px;margin-top:clamp(12px,1.2vw,22px)}
 #pager button{display:grid;place-items:center;width:26px;height:32px;border-radius:20px}
 #pager button::after{content:"";border-radius:8px;height:7px;width:7px;background:#ffffff73}

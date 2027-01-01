@@ -212,7 +212,7 @@ const picks=all('.picks button');
 picks.forEach(btn=>btn.onclick=()=>{
   picks.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
   const shot=$('#featureImage');
-  shot.src='./assets/'+btn.dataset.image+'.webp?v=431';
+  shot.src='./assets/'+btn.dataset.image+'.webp?v=772';
   shot.alt=btn.querySelector('strong').textContent;
   if(!reduced.matches)shot.animate([{opacity:.55,transform:'scale(1.025)'},{opacity:1,transform:'none'}],{duration:310,easing:'ease-out'});
 });

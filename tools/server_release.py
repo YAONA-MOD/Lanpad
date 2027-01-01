@@ -19,7 +19,7 @@ STATE = Path("/var/lib/lanpad-publisher")
 ROOT = Path("/www/wwwroot/lanpad.yhclai.cn")
 TRACK = "updates/windows-x64/v3/"
 ASSETS = ("style.css", "site.js", "assets/appearance.webp", "assets/demo.mp4", "assets/grid.webp",
-          "assets/lan.ico", "assets/lan.svg", "assets/lan.webp", "assets/preview.webp",
+          "assets/lan.ico", "assets/lan.png", "assets/lan.svg", "assets/lan.webp", "assets/preview.webp",
           "assets/search.webp", "assets/side.webp")
 
 

@@ -1,4 +1,4 @@
-# <img src="docs/assets/lan.svg" width="48" height="48" align="center" alt=""> 岚 · 启动台 / Lanpad
+# <img src="docs/assets/lan.png" width="48" height="48" align="center" alt=""> 岚 · 启动台 / Lanpad
 
 Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D 和 DirectComposition 构建。支持拼音搜索、液态玻璃、文件夹和多窗口 Dock。
 
@@ -27,6 +27,10 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 - 离线升级时，4.3.1 至 4.4.2 选择 4.4.4 发布页的 Lanpad-legacy.lpu，4.4.3 选择 Lanpad-v2.lpu。将文件改名为 Lanpad.lpu，放进原安装目录的 Updates 文件夹，完全退出后再启动。4.4.4 和后续版本使用新发布页的 Lanpad.lpu。
 - 从 7.7.1 起，启动后及运行期间每小时通过 HTTPS 向 lanpad.yhclai.cn 检查更新。可在「设置 → 系统 → 软件更新」关闭自动检查或手动检查。检查不上传本地应用清单、布局或搜索记录。
 - 发现新版后，可推迟 24 小时提醒或跳过此版本。确认更新后自动下载、核验并重启。新版启动失败时尝试恢复上个版本。更新沿用原目录和 data。
+
+## 岚 7.7.2 · 山岚图标
+
+蓝色山峰与青色风带构成新版图标。安装器、启动台、系统托盘和更新提醒都使用这套图标。升级会保留现有设置与布局。
 
 ## 岚 7.7.1 · 桌面更新提醒
 
@@ -122,7 +126,7 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 - src/main.cpp 负责窗口与交互，src/liquid.hlsl 和 src/render.h 负责材质与绘制。src/find.h、src/project.inl 及 src/flows.inl 负责搜索和工作流。
 - src/edge_weights.h 是随源码提供的模型参数。可选的 tools/train_edges.py 使用 Python 和 NumPy 在合成轮廓上训练，不需要用户图片。
-- [应用图标](docs/assets/lan.svg) 以山峰、流云和月亮为图案。Windows 的 17 档图标已随源码提供。若要重新生成，在仓库根目录执行 `npm install --no-save --no-package-lock @resvg/resvg-js@2.6.2` 和 `node tools/brand.cjs`。普通编译无需 Node.js。
+- [应用图标](tools/lan.png) 配有[小尺寸矢量版](docs/assets/lan.svg)。Windows 的 17 档图标和官网 PNG 已随源码提供。若要重新生成，在仓库根目录执行 `npm install --no-save --no-package-lock sharp@0.35.6` 和 `node tools/brand.cjs`。普通编译无需 Node.js。
 - --verify、--demo 和窗口压力测试使用开发时的特定布局数据。仓库未附带个人测试数据，请勿在空白配置上运行这些测试。官网演示使用专门构造的示例布局。
 - 在 PowerShell 运行 `./scripts/test-discovery.ps1` 可独立验证应用扫描、深层目录、队列取消、重名处理、筛选、持久化和多屏布局。测试只在 build 下创建临时样例。
 

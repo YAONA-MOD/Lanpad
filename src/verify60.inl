@@ -98,8 +98,13 @@
         u.key(VK_SPACE);
         u.skipSpace = false;
         expect(!u.photoPath.empty(), "space opens Quick Look");
+        // Gallery order depends on the assets and their timestamps.
+        const int next60 = u.selected + 1;
+        expect(u.photoPath == (dir60 / L"appearance.webp").wstring() && next60 < int(u.results.size()),
+               "preview starts on the settings screenshot with a following image");
+        const auto nextPath60 = u.index.extra.at(u.results[next60]).path;
         u.key(VK_RIGHT);
-        expect(u.selected == 1, "adjacent file in preview");
+        expect(u.selected == next60 && u.photoPath == nextPath60, "adjacent file in preview");
         u.key(VK_ESCAPE);
         expect(u.photoPath.empty() && u.query == L"@图片", "return to gallery");
         expect(!u.transitionImage || abs(Chrome::midX(u.flightTo) - u.r.W * .5f) < 1,
