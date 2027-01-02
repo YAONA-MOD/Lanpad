@@ -1,7 +1,6 @@
 // Lanpad Air setup and local transport policy. SPDX-License-Identifier: GPL-3.0-only
 using Microsoft.Win32;
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -61,12 +60,28 @@ internal static partial class AirInstall
             });
     }
 
-    static Stream Payload() => Assembly.GetExecutingAssembly().GetManifestResourceStream("USBip.exe")!;
+    static string PayloadPath => Path.Combine(AppContext.BaseDirectory, "USBip-0.9.8.1-x64.exe");
+    public static int CheckDriver()
+    {
+        try
+        {
+            using var data = File.OpenRead(PayloadPath);
+            return Valid(data) ? 0 : 1;
+        }
+        catch { return 1; }
+    }
+
+    // A non-elevated, read-only preflight. Never download anything while
+    // disabling, on unsupported systems or when a compatible driver is present.
+    public static int NeedsDriver()
+    {
+        try { return !OwnService() && Probe() == 0 && !UsbIpServer.ClientInstalled ? 20 : 0; }
+        catch { return 1; }
+    }
     static bool Valid(Stream data) => Convert.ToHexString(SHA256.HashData(data)) == Digest;
     public static int Check()
     {
-        using var data = Payload();
-        return data != null && Valid(data) && Permitted([4,0,4,0,9,0,13,2,0,0,0]) &&
+        return Permitted([4,0,4,0,9,0,13,2,0,0,0]) &&
             !Permitted([4,0,4,0,9,0,13,7,0,0,0]) && !Permitted([4,0,4,0,9,0,0,2,0,0,0]) && !Permitted([]) ? 0 : 1;
     }
 
@@ -125,11 +140,14 @@ internal static partial class AirInstall
     static void InstallUsb()
     {
         string setup = Path.Combine(Folder, "USBip-0.9.8.1-x64.exe");
-        using (var data = Payload())
-        using (var dest = new FileStream(setup, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            data.CopyTo(dest);
+        using var data = File.OpenRead(PayloadPath);
+        if (!Valid(data)) throw new InvalidDataException();
+        data.Position = 0;
+        using var dest = new FileStream(setup, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
+            data.CopyTo(dest);
+            dest.Close();
             using var file = File.OpenRead(setup);
             if (!Valid(file)) throw new InvalidDataException();
             using var child = Process.Start(new ProcessStartInfo(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS=\"!desktopicon\"")
@@ -141,7 +159,7 @@ internal static partial class AirInstall
             using var product = Registry.LocalMachine.CreateSubKey(Product);
             product.SetValue("UsbIp", Digest);
         }
-        finally { File.Delete(setup); }
+        finally { dest.Dispose(); File.Delete(setup); }
     }
 
     [LibraryImport("kernel32.dll", EntryPoint="MoveFileExW", StringMarshalling=StringMarshalling.Utf16)]

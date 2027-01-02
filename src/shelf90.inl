@@ -49,13 +49,17 @@ void captureClip90() {
             clips90.resize(20);
     }
 }
-void addShelf90(const Keys &paths) {
+size_t stageShelf90(const Keys &paths) {
     size_t old = shelf90.size();
     for (auto &v : paths)
         if (shelf90.size() < 64 && validTarget66(v) &&
             none_of(shelf90.begin(), shelf90.end(), [&](auto &k) { return !_wcsicmp(k.c_str(), v.c_str()); }))
             shelf90.push_back(v);
-    notice(L"中转站新增 " + to_wstring(shelf90.size() - old) + L" 项，共 " + to_wstring(shelf90.size()) +
+    return shelf90.size() - old;
+}
+void addShelf90(const Keys &paths) {
+    auto added = stageShelf90(paths);
+    notice(L"中转站新增 " + to_wstring(added) + L" 项，共 " + to_wstring(shelf90.size()) +
            L" 项");
 }
 Keys pick90(bool exe = false) {

@@ -700,6 +700,12 @@ static int verify(bool film) {
     s.lyricsOpen.set(0);
     s.alertMotion.set(0);
     s.alertUntil = 0;
+    s.expand(false, 12.246);
+    s.flash({0xe8b7, L"松开暂存到中转站", L"", -1, 0x84d9ff}, 12.247, Island::Feedback::DropHint);
+    frame(12.248, L"island-drop.png");
+    s.flash({0xe8b7, L"已暂存 2 项 · 中转站", L"", -1, 0x84d9ff}, 12.248, Island::Feedback::Staged);
+    frame(12.249, L"island-staged.png");
+    s.retireAlert(12.249);
     s.expand(true, 12.25);
     wallpaper.Reset();
     s.freeSurface();

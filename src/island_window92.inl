@@ -45,6 +45,13 @@ void readLyrics() {
 void click(Hit target, double at) {
     if (airClick(target, at))
         return;
+    if (target == OpenShelf) {
+        if (noticeHit(at) == OpenShelf && owner) {
+            retireAlert(at);
+            PostMessageW(owner, TaskRequest, WPARAM(Task::Files), 0);
+        }
+        return;
+    }
     if (target == OpenBluetooth) {
         if (noticeHit(at) == OpenBluetooth) {
             if (shownDevice.product) {
@@ -145,7 +152,7 @@ void pointerUp(P p, double at) {
     if (dragging())
         dragTime = seekAt(p.x);
     bool sameItem = down < AirClose || airPressed == airState;
-    if (down == OpenWeChat || down == OpenNotifications || down == OpenBluetooth)
+    if (down == OpenWeChat || down == OpenNotifications || down == OpenBluetooth || down == OpenShelf)
         sameItem = pressedAlert == alertSerial;
     if (down >= Row0 && down <= Row5)
         sameItem = pressedDay == agenda.selected && pressedEntry == agenda.at((down - Row0) / 2);
@@ -283,6 +290,8 @@ void visibility(bool isLauncher, bool less) {
     bool show = !isLauncher && !paused && !blocked(window);
     if (source)
         source->display(show, show && !reduced && options[Options::Media]);
+    if (!isLauncher && !show)
+        requestedAir.clear();
     if (show == visible)
         return;
     visible = show;
@@ -315,6 +324,14 @@ void visibility(bool isLauncher, bool less) {
         SetTimer(window, 3, 5500, nullptr);
     } else {
         KillTimer(window, 3);
+        if (!requestedAir.empty()) {
+            auto id = exchange(requestedAir, wstring{});
+            for (auto &d : accessories)
+                if (d.id == id && listening::noise(d.product)) {
+                    openAir(d, playing::clock());
+                    break;
+                }
+        }
         dirty = true;
     }
 }
@@ -559,6 +576,7 @@ bool create(bool useMedia = true) {
                              nullptr, wc.hInstance, this);
     if (!window)
         return false;
+    registerFiles(window);
     dock();
     if (useMedia)
         source = playing::connect(window);
@@ -568,6 +586,10 @@ bool create(bool useMedia = true) {
     return true;
 }
 ~Island() {
+    if (windowDrop)
+        RevokeDragDrop(window);
+    if (gripDrop)
+        RevokeDragDrop(grip);
     endAirSession();
     watchWindows(false);
     watchBatteries(false, playing::clock());

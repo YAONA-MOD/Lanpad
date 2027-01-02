@@ -1,6 +1,7 @@
 #pragma once
 #include <sstream>
 #include <future>
+#include <functional>
 #include <atomic>
 #include <map>
 #include <cmath>
@@ -297,6 +298,7 @@ struct Island : enable_shared_from_this<Island> {
         OpenWeChat,
         OpenNotifications,
         OpenBluetooth,
+        OpenShelf,
         AirClose,
         AirSound,
         AirBluetooth,
@@ -687,6 +689,7 @@ struct Island : enable_shared_from_this<Island> {
     }
 #include "island_paint96.inl"
 #include "island_paint92.inl"
+#include "island_drop.inl"
 #include "island_idle92.inl"
 #include "island_window92.inl"
 };

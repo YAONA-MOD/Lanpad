@@ -98,7 +98,7 @@ void add90(Keys &keys) {
         {803, L"专注计时"},     {866, L"颜色选择器"},     {867, L"截图"},
         {868, L"计算器"},       {807, L"上岛内容"},       {807, L"微信消息提醒"},
         {807, L"系统通知上岛"}, {807, L"蓝牙电量与 AirPods"}, {807, L"降噪与聆听模式"},
-        {807, L"AirPods 增强"},
+        {807, L"AirPods 增强"},  {912, L"设备中心"},
         {808, L"桌面模式"},     {809, L"音乐与歌词"}};
     for (auto &[id, title] : actions) {
         if (id == 807 && (q == L"微信" || q == L"蓝牙" || q == L"系统" || q == L"通知"))
@@ -116,7 +116,38 @@ void add90(Keys &keys) {
             add(850 + i, name, L"快捷指令 · 运行前确认");
     }
 }
+size_t devicePage = 0;
 void action90(int id) {
+    if (id == 913) {
+        if (!test && INT_PTR(ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr,
+                                           nullptr, SW_SHOWNORMAL)) <= 32)
+            notice(L"未能打开蓝牙设置");
+        return;
+    }
+    if (id == 914) {
+        if (island && island->batteryMonitor) {
+            island->batteryMonitor->update();
+            notice(L"已请求刷新设备电量");
+        }
+        return;
+    }
+    if (id == 915 || id == 916) {
+        if (id == 915 && devicePage)
+            --devicePage;
+        if (id == 916 && island && (devicePage + 1) * 4 < island->accessories.size())
+            ++devicePage;
+        return;
+    }
+    if (id >= 920 && id <= 923) {
+        size_t i = devicePage * 4 + id - 920;
+        if (island && islandOn90 && islandOptions[notch::Options::Bluetooth] &&
+            i < island->accessories.size() && listening::noise(island->accessories[i].product)) {
+            island->requestedAir = island->accessories[i].id;
+            if (!test)
+                hide();
+        }
+        return;
+    }
     if (id == 911) {
         if (!test)
             airsetup::manage();
@@ -126,13 +157,17 @@ void action90(int id) {
         changeMusic(id);
         return;
     }
-    if (id >= 800 && id <= 809) {
+    if ((id >= 800 && id <= 809) || id == 912) {
         if (!ui.settings()) {
             if (quick && !test)
                 show();
             openSettings();
         }
-        setHub(id - 770);
+        if (id == 912) {
+            devicePage = 0;
+            setHub(40);
+        } else
+            setHub(id - 770);
         return;
     }
     if (id >= 870 && id < 870 + notch::Options::Count) {

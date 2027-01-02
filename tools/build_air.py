@@ -1,5 +1,6 @@
 """Create a separate, opt-in GPLv3 Bluetooth transport, including corresponding source."""
 import ctypes as ct
+import struct
 import sys
 import hashlib
 import os
@@ -53,6 +54,8 @@ def adapt(file, s):
     "--disable" => AirInstall.Change(false),
     "--probe" => AirInstall.Probe(),
     "--check" => AirInstall.Check(),
+    "--check-usb" => AirInstall.CheckDriver(),
+    "--needs-driver" => AirInstall.NeedsDriver(),
 ''')
         s = cut(s, "static int Usage()", "internal sealed class WPodsService", "static int Usage() => 2;\n\n")
         s = s.replace('    null => RunService(),', '    null => Environment.UserInteractive ? AirInstall.Manage() : RunService(),')
@@ -124,6 +127,24 @@ def adapt(file, s):
     return NOTICE+s
 
 
+def compressed(data):
+    """Use the inbox Windows Compression API. Decoding is only needed for AirPods setup."""
+    dll = ct.WinDLL("cabinet", use_last_error=True)
+    handle = ct.c_void_p()
+    if not dll.CreateCompressor(5, None, ct.byref(handle)):  # COMPRESS_ALGORITHM_LZMS
+        raise ct.WinError(ct.get_last_error())
+    try:
+        size = ct.c_size_t()
+        if dll.Compress(handle, data, len(data), None, 0, ct.byref(size)) or ct.get_last_error() != 122:
+            raise ct.WinError(ct.get_last_error())
+        buf = ct.create_string_buffer(size.value)
+        if not dll.Compress(handle, data, len(data), buf, len(buf), ct.byref(size)):
+            raise ct.WinError(ct.get_last_error())
+        return struct.pack("<I", len(data)) + buf.raw[:size.value]
+    finally:
+        dll.CloseCompressor(handle)
+
+
 def embed(shipping, out):
     # Change only the unsigned staging copy, before the release signature is made.
     kernel = ct.WinDLL("kernel32", use_last_error=True)
@@ -139,6 +160,9 @@ def embed(shipping, out):
     try:
         for number, file in [(204, "LanpadAir.exe"), (205, "LanpadAir-source.zip")]:
             payload = (out / file).read_bytes()
+            if number == 204:
+                payload = compressed(payload)
+                print(f"AirPods helper, compressed: {len(payload):,} bytes")
             if not update(handle, 10, number, 0, payload, len(payload)):
                 raise ct.WinError(ct.get_last_error())
     except BaseException:
@@ -151,7 +175,8 @@ def embed(shipping, out):
 
 def build():
     STAGE.mkdir(parents=True, exist_ok=True)
-    check_driver(STAGE)
+    if "--offline" in sys.argv:
+        check_driver(STAGE)
     if not (REPO / ".git").exists():
         subprocess.run(["git","clone","--depth=1","--branch",TAG,SOURCE+".git",str(REPO)],check=True)
     if subprocess.check_output(["git","-C",REPO,"rev-parse","HEAD"],text=True).strip()!=COMMIT:
@@ -167,6 +192,8 @@ def build():
 <PropertyGroup>
 <TargetFramework>net10.0-windows</TargetFramework><RuntimeIdentifier>win-x64</RuntimeIdentifier>
 <PublishAot>true</PublishAot><OptimizationPreference>Size</OptimizationPreference>
+<UseSystemResourceKeys>true</UseSystemResourceKeys><StackTraceSupport>false</StackTraceSupport>
+<DebuggerSupport>false</DebuggerSupport><EventSourceSupport>false</EventSourceSupport>
 <InvariantGlobalization>true</InvariantGlobalization><PlatformTarget>x64</PlatformTarget>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 <OutputType>WinExe</OutputType><EnableDefaultItems>false</EnableDefaultItems>
@@ -174,7 +201,6 @@ def build():
 </PropertyGroup>
 <ItemGroup>
 <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0"/>
-<EmbeddedResource Include="../''' + USB + '''" LogicalName="USBip.exe"/>
 <Content Include="$(NuGetPackageRoot)system.serviceprocess.servicecontroller\\10.0.0\\THIRD-PARTY-NOTICES.TXT" Link="dotnet-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest"/>
 ''' + ''.join(f'    <Compile Include="{n}"/>\n' for n in files if n.endswith(".cs"))+'''</ItemGroup>
 </Project>
@@ -184,11 +210,11 @@ Original WPods {TAG}, {SOURCE}/tree/{COMMIT}. License: see LICENSE.
 Changed: separate service and pipe names, opt-in installer, restricted USB adapter selection and
 messages. No application updater, UI launcher, microphone pipe or recording device.
 Build on Windows x64 with .NET 10 SDK and Visual Studio C++ tools.
-Extract this archive. Place the unmodified usbip-win2 redistributable in the parent of this folder.
+Extract this archive. Building does not require any USB/IP payload. For standalone setup place\nthe verified USB/IP redistributable beside the built helper. Lanpad supplies it on demand.
 {USB_URL}
 SHA-256 {DIGEST}
 Run dotnet restore --locked-mode followed by dotnet publish --no-restore -c Release.
-Open LanpadAir.exe --manage for setup or removal. --check validates resources without installing.
+Open LanpadAir.exe --manage for setup or removal. --check runs the offline self-test.\n--check-usb verifies an adjacent USB/IP file without starting it.
 The separate USB/IP redistribution retains its own license. See USBIP-LICENSE.
 """
     for name,s in files.items():
@@ -202,8 +228,11 @@ The separate USB/IP redistribution retains its own license. See USBIP-LICENSE.
         z.write(out/"dotnet-THIRD-PARTY-NOTICES.txt","dotnet-THIRD-PARTY-NOTICES.txt")
         z.write(ROOT/"third_party"/"USBIP-LICENSE.txt","USBIP-LICENSE")
         z.write(__file__,"build_air.py")
-    if sys.argv[1:] == ["--embed"]:
-        embed(ROOT / "build" / "shipping.exe", out)
+    if "--embed" in sys.argv:
+        shipping = ROOT / "build" / "shipping.exe"
+        embed(shipping, out)
+        # Compress only the copy inside Setup. Keep the update payload a normal PE.
+        shipping.with_suffix(".lzms").write_bytes(compressed(shipping.read_bytes()))
 
 
 if __name__=="__main__":

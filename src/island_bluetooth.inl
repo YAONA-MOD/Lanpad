@@ -1,5 +1,7 @@
 std::shared_ptr<headset::Monitor> batteryMonitor;
 headset::Devices accessories;
+wstring requestedAir;
+std::function<void()> devicesChanged;
 headset::Device shownDevice;
 bool inspectPosition = false;
 std::map<wstring, int> warned;
@@ -11,6 +13,7 @@ void watchBatteries(bool enabled, double at) {
             batteryMonitor->close();
         batteryMonitor.reset();
         if (airView.to) expand(false,at);
+        requestedAir.clear();
         accessories.clear();
         warned.clear();
         if (feedback == Feedback::Accessory)
@@ -80,6 +83,8 @@ void batteryUpdate(headset::Devices devices, double at) {
                         [](auto &a,auto &b){return a.id==b.id;});
     accessories = std::move(devices);
     updateAir(accessories,at);
+    if (devicesChanged)
+        devicesChanged();
     if(changed)nextDevice = 0;
 }
 void paintBattery(Renderer &r, Box box, float alpha) {

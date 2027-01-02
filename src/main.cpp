@@ -3242,8 +3242,8 @@ int run(HINSTANCE instance, wstring args) {
     home = fs::path(path).parent_path();
     if (args==L"--verify-desktop" || args==L"--verify-desktop-cpu" || args==L"--verify-desktop-window")
         return verifyDesktop(args.ends_with(L"-cpu"),args.ends_with(L"-window"));
-    if (args == L"--verify-air" || args == L"--air-source")
-        return airsetup::run(args == L"--verify-air", args == L"--air-source") ? 0 : 1;
+    if (args == L"--verify-air" || args == L"--verify-air-download" || args == L"--air-source")
+        return airsetup::run(args != L"--air-source", args == L"--air-source", args == L"--verify-air-download") ? 0 : 1;
     if (args == L"--verify-island-ui")
         return verifyIslandUI();
     if(args.starts_with(L"--read-plugin90 \"")&&args.ends_with(L'"')&&args.size()>18)

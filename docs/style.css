@@ -56,6 +56,9 @@ h1 span{display:inline-block;vertical-align:middle;font-size:.8em;line-height:1;
 .git,.pill,.version,.explore,.tune,.close,#menu{transition:transform var(--press) var(--spring),background-color var(--press),box-shadow var(--press)}
 .meta{justify-content:flex-start;gap:11px;margin:17px 0 0 5px;font-size:14px;color:#2f4867}
 .meta b{font-size:13px;opacity:.6}
+.offline-link{display:inline-block;color:#2056a9;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.offline-link:hover{color:var(--blue)}
+.install .section .alternate{font-size:15px;margin:0 0 9px}
 .explore{position:absolute;bottom:32px;left:calc(50% - 21px);width:42px;height:42px;border-color:#ffffff73;background:#ffffff25;color:white;box-shadow:0 4px 12px #10244615,inset 0 1px #ffffff70}
 .explore svg{height:19px}
 /* 预览借用山景的颜色。双层边缘分别模拟迎光面和底部折射。 */

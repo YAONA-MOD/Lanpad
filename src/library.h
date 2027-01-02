@@ -58,7 +58,10 @@ bool ignore(wstring key) {
            key.starts_with(L"report a problem") || key.ends_with(L" help") || key.ends_with(L"卸载程序") ||
            key.ends_with(L"帮助文档");
 }
-wstring category(wstring name) {
+inline constexpr const wchar_t *categoryLabels[] = {
+    L"三维与动画", L"创意设计", L"开发工具", L"游戏与娱乐",
+    L"社交与影音", L"AI 与效率", L"系统工具", L"应用"};
+inline unsigned categoryId(wstring name) {
     name = lower(name);
     auto has = [&](initializer_list<const wchar_t *> words) {
         for (auto s : words)
@@ -68,32 +71,35 @@ wstring category(wstring name) {
     };
     if (has({L"blender", L"cinema 4d", L"maya", L"3ds max", L"houdini", L"daz ", L"zbrush", L"unreal editor",
              L"substance", L"c4d", L"三维", L"动画"}))
-        return L"三维与动画";
+        return 0;
     if (has({L"adobe", L"设计", L"剪映", L"davinci", L"photoshop", L"illustrator", L"lightroom",
              L"blackmagic", L"figma", L"affinity", L"capcut", L"premiere", L"after effects", L"obs studio",
              L"inkscape"}))
-        return L"创意设计";
+        return 1;
     if (has({L"visual studio", L"python", L"git ", L"idea", L"code", L"开发", L"terminal", L"powershell",
              L"anaconda", L"docker", L"node.js", L"sql", L"java", L"wsl", L"cmake", L"stack builder",
              L"verifier", L"android studio"}))
-        return L"开发工具";
+        return 2;
     if (has({L"游戏", L"game", L"steam", L"战网", L"epic", L"minecraft", L"xbox", L"腾讯手游",
              L"playground"}))
-        return L"游戏与娱乐";
+        return 3;
     if (has({L"音乐", L"微信", L"qq", L"video", L"music", L"影音", L"播放器", L"网易云", L"抖音", L"discord",
              L"vlc", L"spotify", L"telegram", L"bilibili", L"wechat", L"youtube", L"钉钉"}))
-        return L"社交与影音";
+        return 4;
     if (has({L"gpt",     L"office",     L"wps",    L"word",    L"笔记",    L"claude", L"deepseek",
              L"excel",   L"powerpoint", L"豆包",   L"ollama",  L"gemini",  L"notion", L"翻译",
              L"copilot", L"效率",       L"飞书",   L"outlook", L"comfyui", L"浏览器", L"chrome",
              L"edge",    L"firefox",    L"cursor", L" ai",     L"codex"}) ||
         name.ends_with(L"ai"))
-        return L"AI 与效率";
+        return 5;
     if (has({L"windows", L"设置", L"系统",   L"工具", L"管理",  L"硬件",     L"计算器",  L"截图",
              L"驱动",    L"控制", L"nvidia", L"amd ", L"intel", L"zip",      L"winrar",  L"时钟",
              L"画图",    L"文件", L"安全",   L"相机", L"clash", L"settings", L"manager", L"installer"}))
-        return L"系统工具";
-    return L"应用";
+        return 6;
+    return 7;
+}
+wstring category(wstring name) {
+    return categoryLabels[categoryId(move(name))];
 }
 void recentFiles(Result &out) {
     PWSTR raw = nullptr;

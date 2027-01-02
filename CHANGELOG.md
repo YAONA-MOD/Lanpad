@@ -42,6 +42,14 @@
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
 
+## [10.3.0 · 轻量版、文件暂存与设备中心](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.3.0)
+
+2027-01-02 · Windows x64 · 3.14 MiB
+
+默认下载轻量版，保留离线整包。首次启用 AirPods 增强且确需驱动时，岚会征得确认并下载校验组件。拖动本机文件到灵动岛可暂存至中转站，搜索「设备中心」可查看蓝牙电量。升级保留原布局、设置和蓝牙授权选择。
+
+**实测** 与 10.2.0 同机对照，1 万个模拟应用的搜索中位耗时从 30.70 降至 1.86 毫秒，深度待机唤醒中位耗时从 78.44 降至 42.98 毫秒。搜索预热后三轮，唤醒各六轮，结果随设备与负载而异。
+
 ## [10.2.0 · 灵动岛提醒与 AirPods 增强](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.2.0)
 
 2027-01-02 · Windows x64 · 31.97 MiB

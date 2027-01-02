@@ -1,6 +1,7 @@
 #pragma once
 #include "glass.h"
 #include <array>
+#include <execution>
 #include <dwmapi.h>
 #include <shellscalingapi.h>
 #pragma comment(lib, "shcore.lib")
@@ -293,7 +294,7 @@ struct Renderer {
         return buffer;
     }
     Bitmap silk(UINT w, UINT h) {
-        // 背景只在窗口线程生成。复用一份渐变，设备重建时不用逐像素重算。
+        // 背景缓存和位图上传由窗口线程管理。工作线程只写入各自的像素行。
         static UINT lastW = 0, lastH = 0;
         auto &pixels=silkPixels();
         if (lastW == w && lastH == h && !pixels.empty())
@@ -301,30 +302,62 @@ struct Renderer {
         pixels.resize(size_t(w) * h);
         lastW = w;
         lastH = h;
-        unsigned rand = 2049;
-        for (UINT j = 0; j < h; j++)
-            for (UINT i = 0; i < w; i++) {
-                float x = float(i) / w, y = float(j) / h;
-                auto glow = [](float a, float b) { return expf(-a * a - b * b); };
-                using namespace glass;
-                Tone c = mix({36, 66, 125, 255}, {35, 28, 83, 255}, y);
-                c = mix(c, {36, 158, 202, 255}, .92f * glow((x + .03f) / .47f, (y - .11f) / .51f));
-                c = mix(c, {160, 126, 214, 255}, .97f * glow((x - .75f) / .48f, (y - .14f) / .49f));
-                c = mix(c, {249, 148, 147, 255}, .93f * glow((x - 1.02f) / .36f, (y - .37f) / .31f));
-                float curve = .68f - .32f * x + .088f * sinf(6.2f * x - 1.4f);
-                float d = y - curve;
-                c = mix(c, {244, 170, 214, 255}, .48f * glow((x - .72f) / .36f, (d + .055f) / .122f));
-                c = mix(c, {62, 135, 224, 255}, .58f * glow((x - .23f) / .49f, (d + .13f) / .24f));
-                c = mix(c, {44, 45, 124, 255}, .80f / (1 + expf(-d * 32)));
-                c = mix(c, {27, 43, 99, 255}, .78f * glow((x - .14f) / .5f, (y - .86f) / .28f));
-                float lower = .83f - .29f * x + .12f * cosf(x * 4.7f - .15f);
-                c = mix(c, {102, 91, 214, 255}, .52f * glow((x - .7f) / .44f, (y - lower) / .117f));
-                c = mix(c, {18, 27, 68, 255}, .74f / (1 + expf((lower - y) * 22)));
-                c = mix(c, {179, 93, 162, 255}, .65f * glow((x - .98f) / .32f, (y - .64f) / .33f));
-                rand = 1664525 * rand + 1013904223;
-                float grain = (int(rand >> 24) - 128) / 125.f;
-                pixels[j * w + i] = (c * .87f + Tone{grain, grain, grain, 0}).pixel(1);
+        struct Column {
+            float x, curve, lower;
+        };
+        vector<Column> column(w);
+        for (UINT i = 0; i < w; ++i) {
+            float x = float(i) / w;
+            column[i] = {x, .68f - .32f * x + .088f * sinf(6.2f * x - 1.4f),
+                         .83f - .29f * x + .12f * cosf(x * 4.7f - .15f)};
+        }
+        // Independent row bands. Skip ahead in the same 32-bit grain sequence so
+        // the pixels do not depend on scheduling or on the number of workers.
+        struct Band {
+            UINT first, last, seed;
+        };
+        array<Band, 8> bands{};
+        const UINT count = pixels.size() >= 131072 ? min(h, UINT(bands.size())) : 1u;
+        for (UINT i = 0; i < count; ++i) {
+            auto &part = bands[i];
+            part = {i * h / count, (i + 1) * h / count, 2049};
+            UINT mul = 1664525, add = 1013904223;
+            for (UINT offset = part.first * w; offset; offset >>= 1) {
+                if (offset & 1)
+                    part.seed = part.seed * mul + add;
+                add *= mul + 1;
+                mul *= mul;
             }
+        }
+        auto fillBand = [&](Band part) {
+            unsigned rand = part.seed;
+            for (UINT j = part.first; j < part.last; j++)
+                for (UINT i = 0; i < w; i++) {
+                    float x = column[i].x, y = float(j) / h;
+                    auto glow = [](float a, float b) { return expf(-a * a - b * b); };
+                    using namespace glass;
+                    Tone c = mix({36, 66, 125, 255}, {35, 28, 83, 255}, y);
+                    c = mix(c, {36, 158, 202, 255}, .92f * glow((x + .03f) / .47f, (y - .11f) / .51f));
+                    c = mix(c, {160, 126, 214, 255}, .97f * glow((x - .75f) / .48f, (y - .14f) / .49f));
+                    c = mix(c, {249, 148, 147, 255}, .93f * glow((x - 1.02f) / .36f, (y - .37f) / .31f));
+                    float d = y - column[i].curve;
+                    c = mix(c, {244, 170, 214, 255}, .48f * glow((x - .72f) / .36f, (d + .055f) / .122f));
+                    c = mix(c, {62, 135, 224, 255}, .58f * glow((x - .23f) / .49f, (d + .13f) / .24f));
+                    c = mix(c, {44, 45, 124, 255}, .80f / (1 + expf(-d * 32)));
+                    c = mix(c, {27, 43, 99, 255}, .78f * glow((x - .14f) / .5f, (y - .86f) / .28f));
+                    float lower = column[i].lower;
+                    c = mix(c, {102, 91, 214, 255}, .52f * glow((x - .7f) / .44f, (y - lower) / .117f));
+                    c = mix(c, {18, 27, 68, 255}, .74f / (1 + expf((lower - y) * 22)));
+                    c = mix(c, {179, 93, 162, 255}, .65f * glow((x - .98f) / .32f, (y - .64f) / .33f));
+                    rand = 1664525 * rand + 1013904223;
+                    float grain = (int(rand >> 24) - 128) / 125.f;
+                    pixels[j * w + i] = (c * .87f + Tone{grain, grain, grain, 0}).pixel(1);
+                }
+        };
+        if (count == 1)
+            fillBand(bands.front());
+        else
+            for_each(execution::par, bands.begin(), bands.begin() + count, fillBand);
         return bitmap(w, h, pixels.data());
     }
     // 壁纸只在启动、切屏或切换背景时缩采样并模糊。

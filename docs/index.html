@@ -13,8 +13,8 @@
   <title>岚 · 启动台 — Lanpad for Windows</title>
   <link rel="icon" href="./assets/lan.ico?v=772">
   <link rel="preload" href="./assets/lan.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=900">
-  <script src="./site.js?v=900" defer></script>
+  <link rel="stylesheet" href="./style.css?v=1030">
+  <script src="./site.js?v=1030" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -42,14 +42,14 @@
   </header>
   <div class="hero section">
   <div class="intro">
-    <a class="version" href="#updates"><i></i><span data-version>v10.2.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
+    <a class="version" href="#updates"><i></i><span data-version>v10.3.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
     <h1>岚<span>·</span>启动台</h1>
     <p>轻巧的 Windows 原生启动台。<br>批量整理应用，也可以把岚设为日常桌面。</p>
     <div class="actions">
-      <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载 Windows 版</a>
+      <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Light.exe"><svg><use href="#win"/></svg>下载轻量版</a>
       <button class="watch pill" data-start="0" aria-haspopup="dialog"><svg><use href="#play"/></svg>观看宣传片 <span>02:09</span></button>
     </div>
-    <div class="meta">Windows x64 <b>·</b> <span data-size>31.97 MiB</span> <b>·</b> 免费开源</div>
+    <div class="meta">Windows x64 <b>·</b> <span data-size>3.14 MiB</span> <b>·</b> <a class="offline-link" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Offline.exe">离线整包 <span data-offline-size>28.01 MiB</span></a></div>
     <a class="traffic" href="#counting" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>官网浏览 <strong data-views></strong></span><b></b>
@@ -177,7 +177,7 @@
 <a href="https://github.com/YAONA-MOD/Lanpad/blob/main/CHANGELOG.md">完整数据与复测步骤 ↗</a></details></div></section>
 <section class="section history" id="updates" aria-labelledby="log-title">
 <div class="history-head"><h2 id="log-title">更新日志</h2><div class="switches" hidden role="group" aria-label="按主版本筛选">
-<button data-major="" aria-pressed="true">全部 23</button>
+<button data-major="" aria-pressed="true">全部 24</button>
 <button data-major="10" aria-pressed="false">10.x</button>
 <button data-major="9" aria-pressed="false">9.x</button>
 <button data-major="7" aria-pressed="false">7.x</button>
@@ -185,7 +185,11 @@
 <button data-major="5" aria-pressed="false">5.x</button>
 <button data-major="4" aria-pressed="false">4.x</button>
 </div></div><div class="entries">
-<details id="v10.2.0" data-series="10" open><summary><b>10.2.0</b><span>灵动岛提醒与 AirPods 增强</span><time>2027-01-02</time></summary>
+<details id="v10.3.0" data-series="10" open><summary><b>10.3.0</b><span>轻量版、文件暂存与设备中心</span><time>2027-01-02</time></summary>
+<div class="note"><p>默认下载轻量版，保留离线整包。首次启用 AirPods 增强且确需驱动时，岚会征得确认并下载校验组件。拖动本机文件到灵动岛可暂存至中转站，搜索「设备中心」可查看蓝牙电量。升级保留原布局、设置和蓝牙授权选择。</p>
+<p class="measured"><strong>实测</strong> 与 10.2.0 同机对照，1 万个模拟应用的搜索中位耗时从 30.70 降至 1.86 毫秒，深度待机唤醒中位耗时从 78.44 降至 42.98 毫秒。搜索预热后三轮，唤醒各六轮，结果随设备与负载而异。</p>
+<div>Windows x64 · 3.14 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.3.0">GitHub 发布页 ↗</a></div></div></details>
+<details id="v10.2.0" data-series="10"><summary><b>10.2.0</b><span>灵动岛提醒与 AirPods 增强</span><time>2027-01-02</time></summary>
 <div class="note"><p>统一灵动岛各状态的边距和点击区域，优化并行活动和短暂提醒的切换。新增可选的 Windows 通知、蓝牙连接和低电量提醒。AirPods 面板可查看左右耳和充电盒电量，兼容机型可调降噪、通透和自适应模式。增强服务默认关闭，首次启用需管理员授权，可能断开蓝牙或需要重启。保留原布局和配置。</p>
 <p class="measured"><strong>实测</strong> 本地模拟服务测试覆盖 24 次聆听模式切换，空闲 2 秒未发送控制指令。增强组件通过独立构建与资源校验。未使用真实耳机验证驱动接管、休眠恢复和各代兼容性。</p>
 <div>Windows x64 · 31.97 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.2.0">GitHub 发布页 ↗</a></div></div></details>
@@ -273,12 +277,13 @@
   <div class="downloadPanel">
     <img class="appmark" src="./assets/lan.png?v=772" width="72" height="72" loading="lazy" alt="">
     <h2>安装岚启动台</h2>
-    <p><span data-version>v10.2.0</span>　Windows x64　<span data-size>31.97 MiB</span></p>
-    <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载最新安装包</a>
+    <p><span data-version>v10.3.0</span>　Windows x64　<span data-size>3.14 MiB</span></p>
+    <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Light.exe"><svg><use href="#win"/></svg>下载轻量版</a>
+    <p class="alternate"><a class="offline-link" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Offline.exe">离线整包 <span data-offline-size>28.01 MiB</span></a></p>
     <p class="verify"><a href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a></p>
   </div>
   <ol>
-    <li><strong>下载安装程序</strong><p>下载 Lanpad-Setup.exe 。升级前请从托盘退出岚。如果 Windows 提示未知发布者，请先核对下载来源和校验值。</p></li>
+    <li><strong>下载安装程序</strong><p>默认下载轻量版。离线整包另含 AirPods 增强驱动资源。升级前请从托盘退出岚。如果 Windows 提示未知发布者，请先核对下载来源和校验值。</p></li>
     <li><strong>选择安装位置</strong><p>安装器会创建 Lanpad 文件夹和开始菜单快捷方式。原位升级请选择原来的安装位置。</p></li>
     <li><strong>随时唤起</strong><p>按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>J</kbd> 展开或收起启动台。按 <kbd>Esc</kbd> 返回。</p></li>
   </ol>
@@ -311,7 +316,7 @@
   <details><summary>怎么调整后台内存和唤醒速度？</summary><p>在「设置 → 系统 → 性能与资源」选择节能、均衡或极速。节能会更早释放绘制资源，极速会把缓存保留更久。如果从 9.0 以前的版本升级，岚会在后台重建一次文件索引，完成后即可搜索全部已收录的文件。</p></details>
   <details><summary>怎样更新到新版本？</summary><p>7.7.1 起，开启自动检查后，岚会在启动时和运行期间每小时检查新版。发现更新后，屏幕右下角会显示更新说明。可选择立即更新或 24 小时后提醒。你也可以打开「设置 → 系统 → 软件更新」，确认后下载并重启。4.4.0 至 4.4.3 请先升级到 4.4.4，重启后再检查一次。4.3.1 及更早版本请先从托盘退出，再运行一次新版安装包。原位升级会保留布局，换目录前请先导出布局。</p></details>
   <details><summary>搜索会上传我的文件吗？</summary><p>应用索引和搜索在本机完成。正文搜索默认关闭，启用后只读取所选项目目录中支持的文本内容。</p></details>
-  <details><summary>如果下载没有开始怎么办？</summary><p>请在 Windows 电脑上访问 <a href="https://github.com/YAONA-MOD/Lanpad/releases/latest">GitHub 最新正式版</a>，在 Assets 中下载 Lanpad-Setup.exe。浏览器只会下载文件，安装需要你在本机确认。</p></details>
+  <details><summary>如果下载没有开始怎么办？</summary><p>请在 Windows 电脑上访问 <a href="https://github.com/YAONA-MOD/Lanpad/releases/latest">GitHub 最新正式版</a>，在 Assets 中选择轻量版 Lanpad-Light.exe 或离线整包 Lanpad-Offline.exe。浏览器只会下载文件，安装需要你在本机确认。</p></details>
   </div>
 </section>
 </main>

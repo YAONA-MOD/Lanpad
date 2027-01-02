@@ -104,19 +104,26 @@ if (hub == 30) {
     button(910, 702, 570, 112, L"提前 0.2 秒");
     caption(L"右键歌词按钮选择本地 LRC。没有时间进度时，可用滚轮浏览歌词。", 620);
     caption(L"本地歌词优先。歌曲不匹配或网络不可用时，仍可使用播放控制。", 649);
+} else if (hub == 40) {
+#include "devices_view.inl"
 } else if (hub == 37) {
     r.caption(islandOn90 ? L"选择顶部显示的活动和提醒" : L"选好内容后，返回开启灵动岛",
-              252, 110, 348, 15, a * .75f, 480, 0xffffff, -1);
+              252, 110, 229, 15, a * .75f, 480, 0xffffff, -1);
+    auto devices = centered(550, 110, 120, 32);
+    bool devicesHot = zone(912, devices);
+    r.roundBox(devices, 11, 0xffffff, a * (devicesHot ? .20f : .095f));
+    r.roundBox(devices, 11, 0xffffff, a * (devicesHot ? .34f : .13f), .9f);
+    r.caption(L"设备中心", 550, 110 + downAmount(912), 110, 15, a, 470);
     auto enhance = centered(693, 110, 146, 32);
     bool airHot = zone(911, enhance);
     r.roundBox(enhance, 11, 0xffffff, a * (airHot ? .20f : .095f));
     r.roundBox(enhance, 11, 0xffffff, a * (airHot ? .34f : .13f), .9f);
     r.caption(L"AirPods 增强", 693, 110 + downAmount(911), 136, 15, a, 470);
-    const wchar_t *labels[] = {L"正在播放",     L"文件进度",          L"专注计时",           L"会议提醒",
+    const wchar_t *labels[] = {L"正在播放",     L"文件暂存与进度",          L"专注计时",           L"会议提醒",
                                L"音量和亮度",   L"系统状态",          L"在顶边显示会议标题", L"微信消息提醒",
                                L"Windows 通知", L"蓝牙电量与 AirPods"};
     const wchar_t *notes[] = {L"跟随正在播放的媒体，暂停后短暂保留控制。",
-                              L"查看岚的更新下载、中转站压缩和图片转换进度。",
+                              L"拖到岛上暂存本机文件，显示更新、压缩和转换进度。",
                               L"离开效率中心后，查看本轮专注剩余时间。",
                               L"提前 15 分钟显示，提前 5 分钟和开始时提醒。",
                               L"仅在数值改变时短暂显示，连续调节合并为一条。",

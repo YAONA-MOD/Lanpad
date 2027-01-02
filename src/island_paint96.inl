@@ -12,10 +12,11 @@ void compactInfo(Renderer &r, const Status &s, float alpha, Box area, bool meter
     float margin = (area.bottom - area.top - 20) * .5f;
     float left = area.left + margin, right = area.right - margin;
     r.symbol(s.icon, left + 10, y, meter ? 18 : 16, alpha, s.tint);
-    if (&s == &alert && (feedback == Feedback::WeChat || feedback == Feedback::WindowsNotice)) {
+    if (&s == &alert && (feedback == Feedback::WeChat || feedback == Feedback::WindowsNotice ||
+                         feedback == Feedback::Staged)) {
         r.caption(s.title, left + 28, y, max(1.f, right - left - 48), 14, alpha, 520, 0xffffff, -1);
         r.symbol(0xe76c, right - 9, y, 11,
-                 alpha * (hot == OpenWeChat || hot == OpenNotifications ? 1.f : .68f));
+                 alpha * (hot == OpenWeChat || hot == OpenNotifications || hot == OpenShelf ? 1.f : .68f));
         return;
     }
     if (meter) {
@@ -192,7 +193,7 @@ void paintTasks(Renderer &r, float a, double at) {
     if (taskCount > 1)
         r.caption(to_wstring(taskCount) + L" 项", head.left + 65, Layout::navY, 75, 13,
                   .7f * a * (1 - note), 500, 0xffffff, -1);
-    if ((hot == OpenWeChat && chatTarget.window) || hot == OpenNotifications)
+    if ((hot == OpenWeChat && chatTarget.window) || hot == OpenNotifications || hot == OpenShelf)
         r.roundBox(head, Layout::bandRadius, 0xffffff, a * note * .1f);
     compactInfo(r, alert, a * note, head, levelOnly(), at);
     panelNav(r, true, a, at);
@@ -307,7 +308,7 @@ void paintActivity(Renderer &r, const Shape &b, const Shape &second, double at) 
     r.resolveSoft(band);
     auto hint = band;
     hint.left += Layout::half * smooth(a);
-    if ((hot == OpenWeChat && chatTarget.window) || hot == OpenNotifications)
+    if ((hot == OpenWeChat && chatTarget.window) || hot == OpenNotifications || hot == OpenShelf)
         r.roundBox(hint, Layout::bandRadius, 0xffffff, ft * bar * .1f);
     compactInfo(r, alert, ft * smooth((bar - .70f) / .30f), hint, levelOnly(), at);
 }

@@ -125,7 +125,7 @@ void paintList(bool sub) {
             r.icon(cat.apps.at(ui.key), 34, 34, 35, a);
         r.caption(title, 63, 25, width - 82, 16, a, 600, 0xffffff, -1);
         wstring note = group            ? to_wstring(folderView.at(ui.key).size()) + L" 个应用"
-                       : ui.key.empty() ? L"版本 10.2.0"
+                       : ui.key.empty() ? L"版本 10.3.0"
 
                        : cat.apps.at(ui.key).packaged ? L"打包应用"
                                                       : library::category(title);

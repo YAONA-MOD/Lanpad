@@ -6,7 +6,7 @@ Status lastTask;
 wstring priorValue;
 Motion alertMotion, levelMotion, activityMotion, agendaMotion, dayMotion, alertSize;
 Motion taskView, taskExtent, taskRowSize, agendaExtent, visibleMeeting;
-enum class Feedback { Meter, Input, Device, Power, Result, WindowsNotice, Accessory, WeChat, Reminder, Error };
+enum class Feedback { Meter, Input, Device, Power, Result, WindowsNotice, Accessory, WeChat, DropHint, Staged, Reminder, Error };
 Feedback feedback = Feedback::Result;
 WeChatSignal wechat;
 WeChatSignal::Target chatTarget;
@@ -85,7 +85,7 @@ bool flash(Status note, double at, Feedback kind = Feedback::Result) {
         return false;
     // Coalesce repeated callbacks. A key repeat must not hide a meeting reminder
     // or a failure that still requires attention.
-    if (alertUntil > at &&
+    if (alertUntil > at && !(kind == Feedback::DropHint && feedback == Feedback::Staged) &&
         ((feedback == kind && kind != Feedback::WeChat && kind != Feedback::Accessory && note == alert) ||
          (feedback >= Feedback::Accessory && kind < feedback)))
         return false;
@@ -159,6 +159,8 @@ void onShellEvent(WPARAM event, HWND h, double at) {
 Hit noticeHit(double at) const {
     if (alertUntil <= at || banner(at) <= .93f)
         return Notice;
+    if (feedback == Feedback::Staged && options[Options::FileJobs])
+        return OpenShelf;
     if (feedback == Feedback::Accessory && options[Options::Bluetooth])
         return OpenBluetooth;
     if (feedback == Feedback::WindowsNotice && options[Options::Notifications])

@@ -230,8 +230,14 @@ async function releaseInfo(){
       const difference=a.findIndex((part,i)=>part!==b[i]);
       if(difference===-1||a[difference]<b[difference])return;
     }
-    const asset=data.assets.find(x=>x.name==='Lanpad-Setup.exe') || data.assets.find(x=>x.name==='Lanpad-Setup-'+version+'.exe');
+    const offline=data.assets.find(x=>x.name==='Lanpad-Offline.exe'&&x.state==='uploaded'&&x.size);
+    const asset=data.assets.find(x=>x.name==='Lanpad-Light.exe') || data.assets.find(x=>x.name==='Lanpad-Setup.exe') || data.assets.find(x=>x.name==='Lanpad-Setup-'+version+'.exe');
     if(!asset||asset.state!=='uploaded'||!asset.size)return;
+    if(document.querySelector('.offline-link')&&!offline)return;
+    if(offline){
+      all('.offline-link').forEach(a=>a.href='https://github.com/YAONA-MOD/Lanpad/releases/download/'+data.tag_name+'/'+offline.name);
+      all('[data-offline-size]').forEach(node=>node.textContent=(offline.size/1048576).toFixed(2)+' MiB');
+    }
     all('[data-version]').forEach(node=>node.textContent='v'+version);
     all('[data-size]').forEach(node=>node.textContent=(asset.size/1048576).toFixed(2)+' MiB');
     all('.download').forEach(a=>a.href='https://github.com/YAONA-MOD/Lanpad/releases/download/'+data.tag_name+'/'+asset.name);

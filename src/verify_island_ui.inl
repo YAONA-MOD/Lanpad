@@ -49,6 +49,86 @@ int verifyIslandUI() {
            "privacy by default");
     u.hubAction(911);
     expect(u.hub == 37 && u.islandOptions.on == defaults && !u.islandOn90, "AirPods setup keeps opt-ins independent");
+    u.hubAction(912);
+    shot(L"devices-off.png");
+    expect(u.hub == 40 && !u.island && u.islandOptions.on == defaults, "devices page respects opt-ins");
+    u.islandOn90 = true;
+    u.islandOptions.on[notch::Options::Bluetooth] = true;
+    {
+        auto s = make_shared<notch::Island>();
+        u.island = s;
+        s->options = u.islandOptions;
+        s->stageFiles = [&](const Keys &paths) { return u.stageShelf90(paths); };
+        expect(s->create(false) && s->prepareGrip() && s->windowDrop && s->gripDrop,
+               "registered OLE targets on compact and expanded windows");
+        headset::Devices sample = {{L"1", L"AirPods Pro", 0x2024}, {L"2", L"蓝牙键盘"},
+                                   {L"3", L"无线鼠标"}, {L"4", L"无线音箱"}, {L"5", L"触控板"}};
+        sample[0].power.parts[headset::Left] = {84, false};
+        sample[0].power.parts[headset::Right] = {73, false};
+        sample[0].power.parts[headset::Case] = {42, true};
+        sample[1].power.parts[headset::Whole] = {17, false};
+        sample[2].power.parts[headset::Whole] = {91, true};
+        s->batteryUpdate(sample, 2);
+        shot(L"devices.png");
+        u.hubAction(920);
+        expect(s->requestedAir == L"1" && !s->airChannel, "explicit control deferred until island visible");
+        s->requestedAir.clear();
+        u.hubAction(921);
+        expect(s->requestedAir.empty(), "no unsupported device controls");
+        u.hubAction(916);
+        expect(u.devicePage == 1, "device pagination");
+        sample.pop_back();
+        s->batteryUpdate(sample, 3);
+        shot(L"devices-four.png");
+        expect(!u.devicePage && s->accessories.size() == 4, "disconnect clamps device page");
+        s->batteryUpdate({}, 4);
+        shot(L"devices-empty.png");
+        u.chromeKey(VK_ESCAPE);
+        expect(u.hub == 37, "device center back to island options");
+
+        auto file = (dir / L"devices.png").wstring();
+        auto second = (dir / L"devices-off.png").wstring();
+        auto obj = u.data66({file, second});
+        expect(!!obj, "test file drag via Windows shell");
+        notch::Island::FileTarget target(s);
+        s->visible = true;
+        s->reduced = true;
+        DWORD effect = DROPEFFECT_MOVE;
+        target.DragEnter(obj.Get(), 0, {}, &effect);
+        expect(!effect, "never move source files");
+        target.DragLeave();
+        s->options.on[notch::Options::FileJobs] = false;
+        effect = DROPEFFECT_COPY;
+        target.DragEnter(obj.Get(), 0, {}, &effect);
+        expect(!effect && u.shelf90.empty(), "disabled file channel rejects drag");
+        target.DragLeave();
+        s->options.on[notch::Options::FileJobs] = true;
+        auto send = [&](bool cancel) {
+            effect = DROPEFFECT_MOVE | DROPEFFECT_COPY;
+            target.DragEnter(obj.Get(), 0, {}, &effect);
+            if (cancel)
+                target.DragLeave();
+            else
+                target.Drop(obj.Get(), 0, {}, &effect);
+        };
+        send(true);
+        expect(u.shelf90.empty() && !s->alertUntil, "leaving cancels staging");
+        send(false);
+        expect(effect == DROPEFFECT_COPY && u.shelf90.size() == 2 && fs::exists(file) && fs::exists(second),
+               "two file references staged without moving originals");
+        expect(s->noticeHit(playing::clock()) == notch::Island::OpenShelf, "result opens shelf");
+        send(false);
+        expect(!effect && u.shelf90.size() == 2, "duplicate drop ignored");
+        u.shelf90.assign(63, L"other");
+        send(false);
+        expect(effect == DROPEFFECT_COPY && u.shelf90.size() == 64, "shelf capacity enforced");
+        send(false);
+        expect(!effect && u.shelf90.size() == 64, "full shelf rejects further items");
+        u.shelf90.clear();
+        u.island.reset();
+    }
+    u.islandOn90 = false;
+    u.islandOptions.on = defaults;
     u.noticePending = true;
     u.noticeRequest = 11;
     u.finishPermission(10, LPARAM(notices::Access::Allowed));

@@ -1,5 +1,6 @@
 #pragma once
 #include <iomanip>
+#include <unordered_map>
 namespace lookup {
 wstring compact(wstring s) {
     erase_if(s, [](wchar_t c) { return c < 128 && !iswalnum(c); });
@@ -7,6 +8,7 @@ wstring compact(wstring s) {
 }
 struct Term {
     wstring text, full, shortName;
+    unsigned categoryId = UINT_MAX;
     Term(wstring name) {
         text = compact(name);
         bool word = true;
@@ -53,19 +55,27 @@ struct Term {
                (i + 1 < min(q.size(), s.size()) && q[i] == s[i + 1] && q[i + 1] == s[i] &&
                 s.substr(i + 2).starts_with(q.substr(i + 2)));
     }
+    static const wchar_t *shortcutFor(const wstring &q) {
+        for (auto [id, word] :
+             {pair{L"bl", L"blender"}, pair{L"ps", L"photoshop"}, pair{L"ae", L"aftereffects"},
+              pair{L"pr", L"premierepro"}, pair{L"ai", L"illustrator"}, pair{L"vsc", L"visualstudiocode"},
+              pair{L"wechat", L"微信"}})
+            if (q == id)
+                return word;
+        return nullptr;
+    }
     int score(const wstring &q) const {
+        return score(q, shortcutFor(q));
+    }
+    int score(const wstring &q, const wchar_t *shortcut) const {
         if (q.empty())
             return 0;
         if (text == q || full == q)
             return 120;
         if (shortName == q)
             return 109;
-        for (auto [id, word] :
-             {pair{L"bl", L"blender"}, pair{L"ps", L"photoshop"}, pair{L"ae", L"aftereffects"},
-              pair{L"pr", L"premierepro"}, pair{L"ai", L"illustrator"}, pair{L"vsc", L"visualstudiocode"},
-              pair{L"wechat", L"微信"}})
-            if (q == id && text.find(word) != wstring::npos)
-                return 112;
+        if (shortcut && text.find(shortcut) != wstring::npos)
+            return 112;
         if (text.starts_with(q) || full.starts_with(q))
             return 99;
         if (q.size() > 1 && shortName.starts_with(q))
@@ -205,7 +215,7 @@ struct Extra {
     wchar_t glyph;
 };
 struct Index {
-    map<wstring, Term> terms;
+    unordered_map<wstring, Term> terms;
     map<wstring, wstring> aliases, commands;
     map<wstring, long long> modified;
     Keys recentFiles;
@@ -337,50 +347,83 @@ struct Index {
                 if (!broken.contains(k) && cat.apps.contains(k) && compact(cmd).starts_with(q))
                     rows.emplace_back(compact(cmd) == q ? 300 : 113, k);
         auto mixed = Term(raw).full;
-        if (terms.size() > 9000)
+        // Terms are keyed by display name, not app ID. A renamed app cannot inherit
+        // the previous category. The normal idle paths also drop this cache.
+        const size_t budget = clamp<size_t>(cat.apps.size() + aliases.size() + 2048, 9000, 32768);
+        if (terms.size() > budget)
             terms.clear();
-        auto score = [&](const wstring &name) {
-            auto &term = terms.try_emplace(name, name).first->second;
-            int score = term.score(q);
-            if (mixed != q && !mixed.empty())
-                score = max(score, term.score(mixed) - 2);
+        auto termFor = [&](const wstring &name) -> Term & {
+            return terms.try_emplace(name, name).first->second;
+        };
+        const auto shortcut = Term::shortcutFor(q), mixedShortcut = Term::shortcutFor(mixed);
+        const bool rankBoth = mixed != q && !mixed.empty();
+        auto rank = [&](const Term &term) {
+            int score = term.score(q, shortcut);
+            if (rankBoth)
+                score = max(score, term.score(mixed, mixedShortcut) - 2);
             return score;
         };
+        auto score = [&](const wstring &name) { return rank(termFor(name)); };
         set<wstring> approximate;
         bool confident = false;
 
-        for (auto &[k, a] : cat.apps) {
-            if (systemOnly || filesOnly || broken.contains(k))
-                continue;
-            auto tag = library::category(a.name);
-            if (category) {
-                if (q.empty() || compact(tag).find(q) != wstring::npos ||
-                    (all_of(q.begin(), q.end(), [](auto ch) { return ch < 128; }) && score(tag) >= 74) ||
-                    (q == L"3d" && tag == L"三维与动画"))
-                    rows.emplace_back(95, k);
-                continue;
+        if (!systemOnly && !filesOnly) {
+            // A category depends on the label and the query, not on each app.
+            array<bool, size(library::categoryLabels)> matches{};
+            bool testCategory = false;
+            const bool ascii = category && all_of(q.begin(), q.end(), [](auto c) { return c < 128; });
+            for (size_t i = 0; i < matches.size(); ++i) {
+                const wstring tag = library::categoryLabels[i];
+                auto name = compact(tag);
+                matches[i] = category ? (q.empty() || name.find(q) != wstring::npos ||
+                                         (ascii && score(tag) >= 74) || (q == L"3d" && tag == L"三维与动画"))
+                                      : q.size() >= 2 && q == name;
+                testCategory |= matches[i];
             }
-            int n = score(a.name);
-            static const map<wstring, wstring> shortcuts = {{L"ps", L"photoshop"},
-                                                            {L"ae", L"after effects"},
-                                                            {L"pr", L"premiere pro"},
-                                                            {L"bl", L"blender"}};
-            if (shortcuts.contains(q) && lower(a.name).find(shortcuts.at(q)) != wstring::npos)
-                n = max(n, 151);
-            if (n && rankTime && hours.contains(k))
-                n += min(11, hours[k][band] * 2);
-            if (aliases.contains(k)) {
-                auto alias = aliases.at(k);
-                n = max(n, compact(alias) == q && !q.empty() ? 160 : score(alias));
+            if (!category || testCategory) {
+                // All three containers have the same key order. Walk the sparse lists once.
+                auto excluded = broken.begin();
+                auto alias = aliases.begin();
+                const wchar_t *boost = q == L"ps"   ? L"photoshop"
+                                       : q == L"ae" ? L"after effects"
+                                       : q == L"pr" ? L"premiere pro"
+                                       : q == L"bl" ? L"blender"
+                                                    : nullptr;
+                for (const auto &[k, a] : cat.apps) {
+                    while (excluded != broken.end() && *excluded < k)
+                        ++excluded;
+                    if (excluded != broken.end() && *excluded == k)
+                        continue;
+                    auto &term = termFor(a.name);
+                    if (testCategory && term.categoryId == UINT_MAX)
+                        term.categoryId = library::categoryId(a.name);
+                    if (category) {
+                        if (matches[term.categoryId])
+                            rows.emplace_back(95, k);
+                        continue;
+                    }
+                    int n = rank(term);
+                    if (boost && n && lower(a.name).find(boost) != wstring::npos)
+                        n = max(n, 151);
+                    if (n && rankTime && hours.contains(k))
+                        n += min(11, hours[k][band] * 2);
+                    while (alias != aliases.end() && alias->first < k)
+                        ++alias;
+                    if (alias != aliases.end() && alias->first == k) {
+                        auto &name = alias->second;
+                        n = max(n, compact(name) == q && !q.empty() ? 160 : score(name));
+                    }
+                    if (n >= 81)
+                        confident = true;
+                    if (n == 48 || n == 64)
+                        approximate.insert(k);
+                    if (!n && testCategory && matches[term.categoryId])
+                        n = 40;
+                    if (n)
+                        rows.emplace_back(n + (usage.contains(k) ? min(14, int(log2(usage.at(k) + 1) * 4)) : 0),
+                                          k);
+                }
             }
-            if (n >= 81)
-                confident = true;
-            if (n == 48 || n == 64)
-                approximate.insert(k);
-            if (!n && q.size() >= 2 && q == compact(library::category(a.name)))
-                n = 40;
-            if (n)
-                rows.emplace_back(n + (usage.contains(k) ? min(14, int(log2(usage.at(k) + 1) * 4)) : 0), k);
         }
         if (confident)
             erase_if(rows, [&](auto &row) { return approximate.contains(row.second); });
@@ -441,8 +484,9 @@ struct Index {
         }
         stable_sort(rows.begin(), rows.end(), [](auto &a, auto &b) { return a.first > b.first; });
         Keys keys;
+        keys.reserve(rows.size());
         for (auto &[n, k] : rows)
-            keys.push_back(k);
+            keys.push_back(move(k));
         if (projects && keys.size() > 32)
             keys.resize(32);
         return keys;

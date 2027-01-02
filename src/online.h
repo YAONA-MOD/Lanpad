@@ -70,7 +70,8 @@ struct Transfer {
     atomic<DWORD> received{0};
     atomic<bool> cancel{false};
 };
-Bytes fetchHost(const wchar_t *domain, const wstring &path, size_t maxBytes, Transfer &state) {
+Bytes fetchHost(const wchar_t *domain, const wstring &path, size_t maxBytes, Transfer &state, IProgressDialog *progress = nullptr,
+                bool githubAsset = false) {
     Http session{WinHttpOpen(L"Lanpad/Windows", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                              WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.h || !WinHttpSetTimeouts(session.h, 5000, 8000, 8000, 12000))
@@ -80,7 +81,12 @@ Bytes fetchHost(const wchar_t *domain, const wstring &path, size_t maxBytes, Tra
         return {};
     Http req{WinHttpOpenRequest(host.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                 WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH)};
-    DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER, cookies = WINHTTP_DISABLE_COOKIES;
+    // Only the pinned USB/IP release may follow GitHub's HTTPS asset redirect.
+    if (githubAsset && wcscmp(domain, L"github.com") != 0)
+        return {};
+    DWORD redirects = githubAsset ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP
+                                  : WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    DWORD cookies = WINHTTP_DISABLE_COOKIES;
     if (!req.h || !WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects)) ||
         !WinHttpSetOption(req.h, WINHTTP_OPTION_DISABLE_FEATURE, &cookies, sizeof(cookies)) ||
         !WinHttpSendRequest(req.h, L"Cache-Control: no-cache\r\n", DWORD(-1), WINHTTP_NO_REQUEST_DATA, 0, 0,
@@ -93,6 +99,14 @@ Bytes fetchHost(const wchar_t *domain, const wstring &path, size_t maxBytes, Tra
         code != 200)
         return {};
     Bytes out;
+    DWORD length = 0;
+    len = sizeof(length);
+    if (WinHttpQueryHeaders(req.h, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                            nullptr, &length, &len, nullptr)) {
+        if (length > maxBytes)
+            return {};
+        out.reserve(length);
+    }
     BYTE block[32768];
     auto start = GetTickCount64();
     while (!state.cancel && GetTickCount64() - start < 120000) {
@@ -103,6 +117,13 @@ Bytes fetchHost(const wchar_t *domain, const wstring &path, size_t maxBytes, Tra
             return out;
         out.insert(out.end(), block, block + got);
         state.received = DWORD(out.size());
+        if (progress) {
+            if (progress->HasUserCancelled()) {
+                state.cancel = true;
+                return {};
+            }
+            progress->SetProgress64(out.size(), maxBytes);
+        }
     }
     return {};
 }

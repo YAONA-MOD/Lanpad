@@ -157,6 +157,13 @@ void syncIsland90() {
         island = make_shared<notch::Island>();
         island->options = islandOptions;
         island->music = musicOptions;
+        island->devicesChanged = [this] {
+            if (visible && ui.settings() && hub == 40)
+                wakeUntil = max(wakeUntil, now() + .05);
+        };
+        island->stageFiles = [this](const Keys &paths) {
+            return islandOn90 && islandOptions[notch::Options::FileJobs] ? stageShelf90(paths) : size_t{};
+        };
         nextStatus96 = 0;
         if (!island->create()) {
             island.reset();

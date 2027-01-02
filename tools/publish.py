@@ -57,6 +57,10 @@ def publish(writer, reader, confirm=None):
     (DIST / "stable.bin").write_bytes(feed)
     subprocess.run([str(file), "--verify-feed"], cwd=ROOT, check=True)
     assets = {"Lanpad-Setup.exe": setup, "Lanpad.lpu": DIST / "Lanpad.lpu", "stable.bin": DIST / "stable.bin"}
+    for edition in ("Light", "Offline"):
+        variant = DIST / f"Lanpad-{edition}-{version}.exe"
+        if variant.is_file():
+            assets[f"Lanpad-{edition}.exe"] = variant
     if code == 40404:
         for folder in ("v2", "legacy"):
             assets[f"Lanpad-{folder}.lpu"] = DIST / folder / "Lanpad.lpu"

@@ -2,7 +2,7 @@
 
 Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D 和 DirectComposition 构建。支持拼音搜索、液态玻璃、文件夹和多窗口 Dock。
 
-[官网](https://lanpad.yhclai.cn/) · [GitHub Pages 镜像](https://yaona-mod.github.io/Lanpad/) · [下载 Windows x64 安装包](https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe) · [发布记录](https://github.com/YAONA-MOD/Lanpad/releases) · [反馈问题](https://github.com/YAONA-MOD/Lanpad/issues)
+[官网](https://lanpad.yhclai.cn/) · [GitHub Pages 镜像](https://yaona-mod.github.io/Lanpad/) · [下载轻量版](https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Light.exe) · [下载离线整包](https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Offline.exe) · [发布记录](https://github.com/YAONA-MOD/Lanpad/releases) · [反馈问题](https://github.com/YAONA-MOD/Lanpad/issues)
 
 ![岚启动台的示例应用布局](docs/assets/preview.webp)
 
@@ -22,12 +22,12 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 三轮取中位数。搜索只计匹配和结果提取，唤醒计入隐藏窗口资源准备与首帧提交。长期休眠释放缓存后，私有提交量从 7.7.2 的 41.93 MiB 变为 9.0.0 的 42.41 MiB。7.7.1 和 7.7.2 沿用 7.7.0 的搜索核心，补丁版本间的波动不代表搜索算法变化。
 
-[全部 23 个版本与测试方法](CHANGELOG.md) · [交互图表](https://lanpad.yhclai.cn/#performance) · [分轮数据](tools/benchmarks.json)
+[全部 24 个版本与测试方法](CHANGELOG.md) · [交互图表](https://lanpad.yhclai.cn/#performance) · [分轮数据](tools/benchmarks.json)
 <!-- history:end -->
 
 ## 安装
 
-下载最新正式版中的 **Lanpad-Setup.exe**，运行并确认安装。点「更改位置」可选安装目录。选择 D:\软件 会自动安装到 D:\软件\Lanpad，选中已有的 Lanpad 文件夹不会重复嵌套。默认位置为 `%LOCALAPPDATA%\Programs\Lanpad`，创建开始菜单快捷方式。无需注册。安装器暂无 Authenticode 签名，可用 PowerShell 的 `Get-FileHash .\Lanpad-Setup.exe -Algorithm SHA256` 与发布页校验值比对。
+默认下载 **Lanpad-Light.exe**。无法在线下载增强组件时可选 **Lanpad-Offline.exe**。两者安装相同的主程序，兼容安装包 **Lanpad-Setup.exe** 仍保留。运行安装包并确认安装。点「更改位置」可选安装目录。选择 D:\软件 会自动安装到 D:\软件\Lanpad，选中已有的 Lanpad 文件夹不会重复嵌套。默认位置为 `%LOCALAPPDATA%\Programs\Lanpad`，创建开始菜单快捷方式。无需注册。安装器暂无 Authenticode 签名，可用 PowerShell 的 `Get-FileHash .\Lanpad-Light.exe -Algorithm SHA256` 与发布页校验值比对。
 
 使用安装器升级前先从系统托盘退出程序。安装器保留原安装目录中的 data。便携版的个人数据不会自动复制，建议先在「设置 → 数据」中导出布局。删除程序前请备份 data，退出托盘后可删除安装目录和开始菜单快捷方式。
 
@@ -46,6 +46,14 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 - 离线升级时，4.3.1 至 4.4.2 选择 4.4.4 发布页的 Lanpad-legacy.lpu，4.4.3 选择 Lanpad-v2.lpu。将文件改名为 Lanpad.lpu，放进原安装目录的 Updates 文件夹，完全退出后再启动。4.4.4 和后续版本使用新发布页的 Lanpad.lpu。
 - 从 7.7.1 起，启动后及运行期间每小时通过 HTTPS 向 lanpad.yhclai.cn 检查更新。可在「设置 → 系统 → 软件更新」关闭自动检查或手动检查。检查不上传本地应用清单、布局或搜索记录。
 - 发现新版后，可推迟 24 小时提醒或跳过此版本。确认更新后自动下载、核验并重启。新版启动失败时尝试恢复上个版本。更新沿用原目录和 data。
+
+## 岚 10.3.0 · 轻量版、文件暂存与设备中心
+
+轻量安装包约 3.14 MiB，离线整包约 28.01 MiB。应用内更新共用同一份主程序。普通蓝牙电量无需安装额外驱动。若启用 AirPods 增强，岚会先检测设备和现有服务，需要驱动时再询问是否下载。已有安装和设置会保留。
+
+- 在「上岛内容」开启「文件暂存与进度」，拖动本机文件到岛上即可暂存，点击提示打开中转站。
+- 搜索「设备中心」查看已连接蓝牙设备的电量，支持的耳机可打开聆听模式。
+- 优化应用搜索和待机唤醒，实测数据及测试条件见[版本记录](CHANGELOG.md)。
 
 ## 岚 10.2.0 · 灵动岛提醒与 AirPods 增强
 
@@ -95,6 +103,8 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 在「上岛内容」中分别开启，两项默认关闭。已有开关和布局继续沿用。设计参考 [Apple 实时活动](https://developer.apple.com/design/human-interface-guidelines/live-activities)与[通知指南](https://developer.apple.com/design/human-interface-guidelines/notifications)。播放器、计时和文件进度可以持续显示，普通通知只提供短暂入口。
 
+打开「文件暂存与进度」后，可将本机文件从资源管理器拖到屏幕顶边的灵动岛。松开后只将路径加入文件中转站，点击提示查看。移开可取消。中转站最多保留 64 项，自动去重，沿用原有文件可见范围，退出后清空。不会移动或打开原文件。
+
 - **Windows 通知**　启用时检查或申请 [Windows 通知访问权限](https://learn.microsoft.com/zh-cn/windows/apps/develop/notifications/app-notifications/notification-listener)。仅提示新通知的应用名或合并条数，跳过微信和岚，不解析正文、发件人或通知操作，不保存通知历史。支持事件订阅的系统按新增事件处理，其他系统在岛可见时每 2 秒检查一次通知列表。只支持进入 Windows 通知中心的应用通知。
 - **提示方式**　空闲时显示约 3.2 秒，已有活动时在左侧显示铃铛，展开后提示在面板下方或任务标题处。点击打开系统通知中心，右键收起。短时间内连续通知合并，不延长显示时间。勿扰、全屏演示和岛隐藏时跳过提醒。
 - **蓝牙设备**　连接后显示 Windows 提供的电量，没有系统读数时尝试读取已连接低功耗设备的标准电池服务。右键收起的主岛或播放器的音频输出按钮可再次查看，连续右键切换设备。点击普通设备的电量卡打开蓝牙设置，点击 AirPods 的电量卡展开耳机面板。未充电且电量降到 20% 或以下时短暂提示，充电或回升到 40% 后可再次提醒。
@@ -102,9 +112,11 @@ Windows 原生桌面启动器，使用 C++20、Win32、Direct3D 11、Direct2D �
 
 ### AirPods 聆听模式
 
+搜索「设备中心」，或进入「设置 → 效率中心 → 灵动岛与剪贴板 → 上岛内容 → 设备中心」。打开灵动岛并允许蓝牙电量后，可以查看 Windows 报告的已连接设备、剩余电量和充电状态。左右耳和充电盒分别显示，未上报的读数显示「—」。点「聆听模式」会回到岛上打开支持的耳机控制面板。普通蓝牙设备无需增强组件。
+
 在「上岛内容」打开「蓝牙电量与 AirPods」。右键收起的灵动岛或播放器的音频输出按钮，再点 AirPods 电量卡。按下右上角的声音图标可打开 Windows 声音设置。关闭面板会断开控制会话，蓝牙电量仍可独立显示。
 
-- **首次启用**　在「设置 → 效率中心 → 灵动岛与剪贴板 → 上岛内容」点「AirPods 增强」。默认关闭，单独开启电量提示不会安装组件。正式打包的岚自带精简的 [WPods](https://github.com/FPNDev/wpods/tree/v0.4.5) 服务和 [usbip-win2](https://github.com/vadimgrn/usbip-win2) 安装资源，无需单独下载耳机应用或运行库。也能连接已有的 WPods 服务或通过 [NTPods 本地接口](https://github.com/arctumn/ntpods/blob/main/windows/ipc/src/lib.rs)复用已运行的服务。岚不安装 NTPods 内核驱动。
+- **首次启用**　在「设置 → 效率中心 → 灵动岛与剪贴板 → 上岛内容」点「AirPods 增强」。默认关闭，单独开启电量提示不会安装组件。正式打包的岚自带精简的 [WPods](https://github.com/FPNDev/wpods/tree/v0.4.5) 服务。默认轻量版仅在首次启用且检测到需要驱动时，经你确认从 GitHub 自动下载 [usbip-win2](https://github.com/vadimgrn/usbip-win2)（24.88 MiB）。可以取消。岚会检查大小和 SHA-256，校验通过后单独询问安装。离线整包预存同一份组件，无需额外下载。也能连接已有的 WPods 服务或通过 [NTPods 本地接口](https://github.com/arctumn/ntpods/blob/main/windows/ipc/src/lib.rs)复用已运行的服务。岚不安装 NTPods 内核驱动。
 - **系统影响**　增强服务要求 Windows 10 2004 及以上的 x64 系统和一个可用的 USB 蓝牙适配器。确认并授予管理员权限后才会安装 USB/IP 驱动、注册随系统启动的 LanpadAir 服务，使用 WinUSB 及虚拟适配器转接蓝牙。无需关闭安全启动或打开测试签名。蓝牙键鼠可能断开，请先准备有线输入设备，首次安装后可能需要自行重启或重新配对。已有冲突服务或独立安装的 USB/IP 时跳过安装。适配器或驱动被系统策略拒绝时请保留现有安全设置。
 - **关闭与恢复**　再点「AirPods 增强」，或从 Windows 的「已安装的应用」中选择「岚 · AirPods 增强」卸载，按提示恢复原生蓝牙。建议在移除岚或更换适配器前先完成此操作。USB/IP 可能被其他程序使用，默认保留，可单独卸载。关闭灵动岛或退出岚只结束面板控制连接，已启用的蓝牙转接服务继续运行。短时间内连续接管失败时，服务会尝试恢复原生驱动。
 - **数据和性能**　只在打开耳机面板时连接控制通道，按已配对的设备地址查询，不写入新的配对信息。增强通道等待耳机或用户事件，无空闲轮询。支持的机型可在面板中直接报告左右耳和充电盒的百分比。未收到控制确认时保留原状态，超时后停止控制。组件未启用 WPods 桌面应用、在线更新器或虚拟麦克风。
@@ -262,9 +274,13 @@ shelf
 
 编译输出到 Lanpad 目录。重编前请先退出正在运行的实例。程序静态链接 C++ 运行库，无需浏览器运行时。自编译的可执行文件可以直接运行，普通构建不需要发布密钥。
 
-使用 `build.cmd` 可单独编译启动台并连接已有服务。要制作内置增强组件的安装包，继续运行 `package.cmd`，需要 .NET 10 SDK、Python 3.10+、Git 和 Visual Studio 的 x64 C++ 工具链。首次打包从上游获取锁定版本的 WPods 源码、NuGet 依赖及 USB/IP 安装程序，并验证提交号、安装程序 SHA-256 和 Authenticode 签名。组件由 Native AOT 编译，嵌入 `build\shipping.exe`，安装包和后续的单文件更新共用同一份主程序。安装时仅写入文件，启动岚时不会自动启用服务。
+使用 `build.cmd` 可单独编译启动台并连接已有服务。制作安装包需要 .NET 10 SDK、Python 3.10+、Git 和 Visual Studio 的 x64 C++ 工具链。打包时获取锁定的 WPods 源码和 NuGet 依赖，用 Native AOT 编译服务，压缩后嵌入主程序。安装和启动岚不会自动启用服务。
 
-- `build\shipping.exe --verify-air` 在临时目录校验增强组件及安装资源，不安装驱动。用 `--air-source` 可将对应源码和许可导出到程序旁的 `Updates\LanpadAir-source.zip`。
+- `package.cmd` 生成轻量版。`Lanpad-Light` 使用 Windows 内置 LZMS 压缩，`Lanpad-Setup` 供官网现有发布工具逐字节比对完整程序。两者解出的 `Lanpad.exe` 均与 `build\shipping.exe` 相同，都不携带 USB/IP 安装程序。
+- `package.cmd "" --offline` 还会生成 `Lanpad-Offline`，额外下载并验证 USB/IP 安装程序的 SHA-256 与 Authenticode 签名。安装后存放在 `Updates` 下，启用前重新校验。
+- `scripts\test-packages.ps1 -Offline` 在隔离目录内检查安装、程序和源码一致性，验证损坏的离线组件会被拒绝。加 `-Download` 测试实际下载和校验。两项都不安装驱动。
+- `build\shipping.exe --verify-air` 只在本地校验增强组件和已有缓存。用 `--air-source` 可将对应源码和许可导出到程序旁的 `Updates\LanpadAir-source.zip`。
+- `scripts\test-lookup.ps1` 使用 300、3000、10000 条模拟应用，分别测量普通搜索、分类命中、分类未命中和命令查询的中位数、P95 和结果顺序校验值。
 - `build.cmd --verify-island` 包含两个协议的本地模拟服务测试。设置环境变量 `LANPAD_BENCH_AIR=1` 并运行 `build\test92.exe` 还会测量空闲通信和 24 次模拟往返。该测试不包含耳机无线延迟或驱动转接开销。
 
 - src/main.cpp 负责窗口与交互，src/liquid.hlsl 和 src/render.h 负责材质与绘制。src/find.h、src/project.inl 及 src/flows.inl 负责搜索和工作流。
@@ -279,7 +295,9 @@ shelf
 
 1. 更新程序与安装器的版本号、官网版本和 tools/release-notes.txt（1 至 3 行）。
 2. 在项目根目录运行下列命令。可以把 lanpad-server 换成已验证的 SSH 配置别名或 用户名@服务器。双击 publish.cmd 也能输入 SSH 目标。
-3. 确认最后的公网检查成功。GitHub 发布独立进行，可使用 dist 下的安装器（上传名 Lanpad-Setup.exe）、Lanpad.lpu、stable.bin 和 SHA256SUMS.txt。
+3. 确认最后的公网检查成功。GitHub 发布独立进行。上传时将各安装包去掉版本后缀，分别命名为 Lanpad-Light.exe、Lanpad-Offline.exe 和 Lanpad-Setup.exe，并附上 Lanpad.lpu、stable.bin 和 SHA256SUMS.txt。
+
+如需在官网同时托管轻量版和离线整包，先在隔离构建目录执行 `build.cmd` 和 `package.cmd "" --offline`，运行安装测试，将两个版本以 Lanpad-Light.exe、Lanpad-Offline.exe 的名称及按此顺序生成的 SHA256SUMS.txt 放入官网 `download/v版本号/`。从公网验收两份安装包后，设置 `LANPAD_LOCAL_VARIANTS=1`，在同一构建目录直接运行 `python tools/publish.py lanpad-server`，避免重新编译改变校验值。发布工具会比对两个版本的线上校验清单。未设置此变量时，官网使用原有的兼容轻量安装包，离线整包链接到 GitHub。
 
 ~~~powershell
 .\publish.cmd lanpad-server

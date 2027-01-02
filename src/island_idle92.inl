@@ -44,6 +44,7 @@ bool prepareGrip() {
                                wc.hInstance, this);
         if (!grip)
             return false;
+        registerFiles(grip);
     }
     if (gripReady)
         return true;

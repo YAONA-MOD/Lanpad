@@ -2,6 +2,8 @@
 from hashlib import sha256
 from pathlib import Path
 import re
+import os
+import urllib.request
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -50,15 +52,40 @@ if bridge:
             raise SystemExit("Bridge payload mismatch")
         tracks.append((prefix, older, old_feed))
 
-local = "./download/Lanpad-Setup.exe"
-remote = "https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"
-if html.count(remote) != 2:
-    raise SystemExit("Review both download links in docs/index.html")
+# The signing service checks that the compatibility installer contains the complete
+# program. Keep its URL intact. Switch the main links only after verifying both mirrors.
+primary = f"Lanpad-Setup.exe?v={version}"
+checksum = "SHA256SUMS.txt"
+size = len(exe)
+remote = "https://github.com/YAONA-MOD/Lanpad/releases/latest/download/"
+if any(html.count(remote + name) != 2 for name in ("Lanpad-Light.exe", "Lanpad-Offline.exe")):
+    raise SystemExit("Review desktop and offline download links in docs/index.html")
+if os.environ.get("LANPAD_LOCAL_VARIANTS") == "1":
+    checks = []
+    for edition in ("Light", "Offline"):
+        name = f"Lanpad-{edition}.exe"
+        path = output / f"Lanpad-{edition}-{version}.exe"
+        data = path.read_bytes()
+        checks.append(f"{sha256(data).hexdigest()}  {name}")
+        if checks[-1] not in sums.splitlines():
+            raise SystemExit(f"Unexpected variant: {name}")
+        if edition == "Light":
+            size = len(data)
+        else:
+            html = re.sub(r'data-offline-size>[^<]*', f'data-offline-size>{len(data)/1048576:.2f} MiB', html)
+    checksum = f"v{version}/SHA256SUMS.txt"
+    request = urllib.request.Request(f"https://lanpad.yhclai.cn/download/{checksum}",
+                                     headers={"Cache-Control": "no-cache", "User-Agent": "Lanpad-release-verifier"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        if response.read(1024).decode("ascii").splitlines() != checks:
+            raise SystemExit("Staged installer checksums do not match this build")
+    primary = f"v{version}/Lanpad-Light.exe"
+    html = html.replace(remote + "Lanpad-Offline.exe", f"./download/v{version}/Lanpad-Offline.exe")
 html = html.replace("<body>", f'<body data-local-release="{version}">')
-html = html.replace(remote, local + "?v=" + version)
-html = html.replace('<p class="verify">', '<p class="verify"><a href="./download/SHA256SUMS.txt">本地 SHA-256</a> · ')
+html = html.replace(remote + "Lanpad-Light.exe", "./download/" + primary)
+html = html.replace('<p class="verify">', f'<p class="verify"><a href="./download/{checksum}">本地 SHA-256</a> · ')
 html = html.replace("发布说明与 SHA-256 校验值", "GitHub 发布说明")
-html = re.sub(r'data-size>[^<]*', f'data-size>{len(exe)/1048576:.2f} MiB', html)
+html = re.sub(r'data-size>[^<]*', f'data-size>{size/1048576:.2f} MiB', html)
 
 assets = ["style.css", "site.js", "assets/appearance.webp", "assets/demo.mp4", "assets/grid.webp",
           "assets/lan.ico", "assets/lan.png", "assets/lan.svg", "assets/lan.webp", "assets/preview.webp",
@@ -75,12 +102,12 @@ with ZipFile(bundle, "w", compression=ZIP_DEFLATED, compresslevel=8) as z:
     z.writestr("download/index.html", f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>下载岚 · 启动台 {version}</title><link rel="icon" href="../assets/lan.ico?v=772">
-<link rel="stylesheet" href="../style.css"><meta http-equiv="refresh" content="0;url=./Lanpad-Setup.exe?v={version}">
+<link rel="stylesheet" href="../style.css"><meta http-equiv="refresh" content="0;url=./{primary}">
 </head><body><main class="sky" style="min-height:100vh;padding-top:15vh"><div class="intro">
 <img width="80" height="80" src="../assets/lan.png?v=772" alt=""><h2>岚 · 启动台 {version}</h2>
 <p>Windows x64 · 下载后打开安装程序并确认安装。</p>
-<div class="actions"><a class="pill download" href="./Lanpad-Setup.exe?v={version}" download>重新下载</a>
-<a class="pill watch" href="../#install">安装指南</a></div><a href="./SHA256SUMS.txt">查看 SHA-256 校验值</a>
+<div class="actions"><a class="pill download" href="./{primary}" download>重新下载</a>
+<a class="pill watch" href="../#install">安装指南</a></div><a href="./{checksum}">查看 SHA-256 校验值</a>
 </div></main></body></html>""")
     for prefix, _, manifest in tracks:
         z.writestr(f"updates/windows-x64/{prefix}stable.bin", manifest)

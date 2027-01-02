@@ -1,6 +1,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "packed_resource.h"
 #include <shlobj.h>
 #include <shellapi.h>
 #include <wrl/client.h>
@@ -55,22 +56,44 @@ fs::path lastInstall() {
         return {};
     return installationPath(fs::path(path) / L"Programs");
 }
-bool installFile(int id, fs::path where) {
-    auto data = FindResourceW(nullptr, MAKEINTRESOURCE(id), RT_RCDATA);
+bool installFile(int id, fs::path where, HMODULE module = nullptr) {
+    auto data = FindResourceW(module, MAKEINTRESOURCE(id), RT_RCDATA);
     if (!data)
         return false;
-    auto payload = LockResource(LoadResource(nullptr, data));
+    auto payload = LockResource(LoadResource(module, data));
     if (!payload)
         return false;
+    auto size = SizeofResource(module, data);
+    vector<BYTE> program;
+    if (id == 207) {
+        if (!unpackResource(static_cast<const BYTE *>(payload), size, 64u << 20, program))
+            return false;
+        payload = program.data();
+        size = DWORD(program.size());
+    }
     auto tmp = where;
     tmp += L".installing";
     ofstream f(tmp, ios::binary | ios::trunc);
-    f.write((const char *)payload, SizeofResource(nullptr, data));
+    f.write((const char *)payload, size);
     f.close();
     if (!f.good())
         return false;
+    if (id == 201 || id == 207) {
+        // Reuse the corresponding source in the staged program, without executing it.
+        auto image = LoadLibraryExW(tmp.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE |
+                                                         LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+        bool saved = image && installFile(205, where.parent_path() / L"LanpadAir-source.zip", image);
+        if (image)
+            FreeLibrary(image);
+        if (!saved) {
+            DeleteFileW(tmp.c_str());
+            return false;
+        }
+    }
     error_code ec;
     if (fs::exists(where, ec)) {
+        if (id == 206)
+            return ReplaceFileW(where.c_str(), tmp.c_str(), nullptr, 0, nullptr, nullptr) != FALSE;
         auto old = where.parent_path() / L"Updates" / where.filename();
         old += L".bak";
         return ReplaceFileW(where.c_str(), tmp.c_str(), old.c_str(), 0, nullptr, nullptr) != FALSE;
@@ -90,9 +113,12 @@ bool install(fs::path dir, bool check) {
     if (ec)
         return false;
     auto exe = dir / L"Lanpad.exe";
+    // The offline package keeps a versioned driver cache across app updates.
+    if (FindResourceW(nullptr, MAKEINTRESOURCEW(206), RT_RCDATA) &&
+        !installFile(206, dir / L"Updates" / L"USBip-0.9.8.1-x64.bin"))
+        return false;
     if (!installFile(202, dir / L"pypinyin-LICENSE.txt") ||
-        !installFile(205, dir / L"LanpadAir-source.zip") ||
-        !installFile(201, exe))
+        !installFile(FindResourceW(nullptr, MAKEINTRESOURCEW(207), RT_RCDATA) ? 207 : 201, exe))
         return false;
     if (check)
         return true;
@@ -116,7 +142,7 @@ namespace ui {
 using namespace Gdiplus;
 constexpr int W = 580, H = 442;
 constexpr wchar_t title[] = L"岚 · 启动台安装程序";
-constexpr wchar_t version[] = L"10.2.0";
+constexpr wchar_t version[] = L"10.3.0";
 fs::path dir, initial;
 float scale = 1;
 HWND mainWindow, chooseBtn, primary, secondary;
