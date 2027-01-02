@@ -1,5 +1,8 @@
 #pragma once
 #include <sstream>
+#include <future>
+#include <atomic>
+#include <map>
 #include <cmath>
 #include <cwchar>
 #include "agenda95.h"
@@ -113,7 +116,7 @@ struct Shape {
     }
 };
 using Lyrics = vector<pair<double, wstring>>;
-inline Lyrics parseLyrics(const string &bytes) {
+inline Lyrics parseLyrics(const string &bytes, int *offsetOut = nullptr, double *lengthOut = nullptr) {
     Lyrics cues;
     if (bytes.empty() || bytes.size() > 524288)
         return cues;
@@ -130,6 +133,14 @@ inline Lyrics parseLyrics(const string &bytes) {
     for (wstring line; cues.size() < 2048 && getline(stream, line);) {
         if (line.ends_with(L'\r'))
             line.pop_back();
+        if (lengthOut && line.starts_with(L"[length:") && line.size() < 25) {
+            int m = 0, n = 0;
+            double sec = 0;
+            if (swscanf_s(line.c_str() + 8, L"%d:%lf]%n", &m, &sec, &n) == 2 && n == int(line.size() - 8) &&
+                m >= 0 && m < 1440 && sec >= 0 && sec < 60)
+                *lengthOut = m * 60. + sec;
+            continue;
+        }
         if (line.starts_with(L"[offset:")) {
             offset = clamp(_wtoi(line.c_str() + 8), -60000, 60000);
             continue;
@@ -159,16 +170,19 @@ inline Lyrics parseLyrics(const string &bytes) {
         }
         if (times.empty())
             continue;
-        auto words = line.substr(i, 180);
+        auto words = line.substr(i, offsetOut ? 2048 : 180);
         for (auto time : times)
             if (cues.size() < 2048)
                 cues.emplace_back(time, words);
     }
+    if (offsetOut)
+        *offsetOut = offset;
     for (auto &cue : cues)
         cue.first -= offset * .001;
     stable_sort(cues.begin(), cues.end(), [](auto &a, auto &b) { return a.first < b.first; });
     return cues;
 }
+#include "music_lyrics.inl"
 inline wstring timestamp(double v) {
     auto seconds = int(clamp(v, 0., 3599999.));
     wchar_t text[32];
@@ -214,7 +228,7 @@ struct Cover {
     }
 };
 struct Island : enable_shared_from_this<Island> {
-    static constexpr int canvasW = 494, canvasH = 270;
+    static constexpr int canvasW = 494, canvasH = 320;
     static constexpr float cx = canvasW / 2.f, compactWidth = 116.f;
     static constexpr Layout layout{cx};
     static_assert(Layout::playerHeight + Layout::lyricExtra + Layout::extra < canvasH);
@@ -288,6 +302,7 @@ struct Island : enable_shared_from_this<Island> {
             m.go(goal, at, duration, kind);
         dirty = true;
     }
+#include "island_lyrics.inl"
 #include "activities96.inl"
     void expand(bool on, double at) {
         enterAt = leaveAt = 0;
@@ -314,7 +329,8 @@ struct Island : enable_shared_from_this<Island> {
         float t = clamp(flow.value(at), -.024f, 1.075f), a = clamp1(media.value(at));
         float m = smooth(a);
         float x = t + .25f * t * (1 - t), y = t - .26f * t * (1 - t);
-        float w = lerp(100.f, compactWidth, m), h = lerp(12.f, Layout::compactHeight, m);
+        float w = lerp(100.f, lerp(compactWidth, 266.f, clamp1(compactWords.value(at))), m),
+              h = lerp(12.f, Layout::compactHeight, m);
         float task = live(at) * (1 - m), alerted = banner(at);
         w = lerp(w, Layout::activityWidth, task);
         h = lerp(h, Layout::activityHeight, task);
@@ -368,7 +384,8 @@ struct Island : enable_shared_from_this<Island> {
             track.device = next.device;
             old = {};
             cover = prior = {};
-            lyrics.clear();
+            resetLyrics(at);
+            cache.clear();
             lyricsOpen.set(0);
             media.set(0);
             return;
@@ -378,16 +395,17 @@ struct Island : enable_shared_from_this<Island> {
             if (!insideIsland)
                 leave(at);
         }
-        if (next.revision != track.revision || next.available != track.available) {
+        bool newTrack = next.revision != track.revision || next.available != track.available ||
+                        next.source != track.source || next.title != track.title ||
+                        next.artist != track.artist || next.album != track.album;
+        if (newTrack) {
             if (down >= Previous && down <= CoverArt) {
                 cancel(at);
                 if (!insideIsland)
                     leave(at);
             }
             seekUntil = 0;
-            lyrics.clear();
-            lyricIndex = -1;
-            go(lyricsOpen, 0, at, .32f);
+            resetLyrics(at);
             old = track;
             prior = move(cover);
             cover = {};
@@ -403,11 +421,13 @@ struct Island : enable_shared_from_this<Island> {
             dirty = true;
         }
         if (track.art != next.art || next.playing != track.playing || track.duration != next.duration ||
-            track.device != next.device || s.unavailable != unavailable || track.seek != next.seek ||
-            track.previous != next.previous || track.next != next.next || track.toggle != next.toggle ||
-            abs(track.elapsed(at) - next.elapsed(at)) > .5)
+            track.fraction != next.fraction || track.device != next.device || s.unavailable != unavailable ||
+            track.seek != next.seek || track.previous != next.previous || track.next != next.next ||
+            track.toggle != next.toggle || abs(track.elapsed(at) - next.elapsed(at)) > .5)
             dirty = true;
         track = next;
+        if (newTrack)
+            queueLyrics(at);
         unavailable = s.unavailable;
         cover.prepare(track.art);
         if (s.failed) {
@@ -562,12 +582,16 @@ struct Island : enable_shared_from_this<Island> {
             seekUntil = 0;
             dirty = true;
         }
-        if (flow.to && !taskTab && !calendar() && !lyrics.empty()) {
-            auto pos = elapsed(at);
+        if (!lyrics.empty()) {
+            bool sync = hasClock();
+            go(compactWords, music.compact && sync && media.to ? 1.f : 0.f, at, .32f);
+            auto pos = linePosition(at);
             auto i = int(upper_bound(lyrics.begin(), lyrics.end(), pos,
                                      [](double t, auto &line) { return t < line.first; }) -
                          lyrics.begin()) -
                      1;
+            if (!sync)
+                i = max(0, lyricIndex);
             if (i != lyricIndex) {
                 lyricIndex = i;
                 lyricFade.set(0);
@@ -583,20 +607,20 @@ struct Island : enable_shared_from_this<Island> {
             track = {};
             track.device = move(device);
             cover = {};
-            lyrics.clear();
-            lyricIndex = -1;
+            resetLyrics(at);
             lyricsOpen.set(0);
         }
         return dirty || (flow.to && !calendar() && !taskTab && track.playing && at - lastDraw > .05);
     }
     static auto motions(auto &self) {
-        return array{&self.flow,      &self.reveal,      &self.media,        &self.hover,      &self.transition,
-                     &self.press,     &self.play,        &self.emphasis,     &self.seekLift,   &self.lyricsOpen,
-                     &self.toast,     &self.lyricFade,   &self.lightX,       &self.lightY,     &self.alertMotion,
-                     &self.activityMotion, &self.levelMotion, &self.agendaMotion, &self.dayMotion, &self.alertSize,
-                     &self.peek,      &self.taskFill,    &self.swapTask,     &self.counterFade,
-                     &self.taskView,  &self.taskExtent,  &self.taskRowSize, &self.agendaExtent,
-                     &self.visibleMeeting};
+        return array{&self.flow,           &self.reveal,        &self.media,        &self.hover,
+                     &self.transition,     &self.press,         &self.play,         &self.emphasis,
+                     &self.seekLift,       &self.lyricsOpen,    &self.compactWords, &self.toast,
+                     &self.lyricFade,      &self.lightX,        &self.lightY,       &self.alertMotion,
+                     &self.activityMotion, &self.levelMotion,   &self.agendaMotion, &self.dayMotion,
+                     &self.alertSize,      &self.peek,          &self.taskFill,     &self.swapTask,
+                     &self.counterFade,    &self.taskView,      &self.taskExtent,   &self.taskRowSize,
+                     &self.agendaExtent,   &self.visibleMeeting};
     }
     bool interacting(double at) const {
         for (auto m : motions(*this))

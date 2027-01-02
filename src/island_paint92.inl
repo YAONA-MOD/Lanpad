@@ -1,4 +1,7 @@
 static wstring sourceName(wstring app) {
+    auto known = playing::identify(app);
+    if (known > playing::Other && known < playing::Local)
+        return playing::names[known];
     auto key = lower(app);
     for (auto [id, label] :
          {pair{L"cloudmusic", L"网易云音乐"}, pair{L"qqmusic", L"QQ 音乐"}, pair{L"spotify", L"Spotify"},
@@ -240,6 +243,14 @@ void paint(double at, Bitmap demo = {}) {
             r.dc->PopAxisAlignedClip();
         auto tint = [&](int i) { return int((.64f + .36f * mix(from.a[i], to.a[i])) * 255); };
         UINT color = UINT(tint(0) * 65536 + tint(1) * 256 + tint(2));
+        float compactAlpha =
+            song * smooth((clamp1(compactWords.value(at)) - .72f) / .28f) * (1 - smooth(e * 3));
+        if (compactAlpha > .001f) {
+            if (lyricIndex < 0 || lyrics.empty() || lyrics[lyricIndex].second.empty())
+                r.caption(track.title, cx, y, 182, 13, compactAlpha * .85f, 520);
+            else
+                paintLine(r, y, 182, 13, compactAlpha * clamp1(lyricFade.value(at)), color, at);
+        }
         for (int j = 0; j < 6; j++) {
             float energy = clamp1(levels[j].value(at));
             float height = 3 + (track.playing && reduced ? float(j % 3) * 3.f : lerp(15.f, 21.f, e) * energy);
@@ -283,10 +294,10 @@ void paint(double at, Bitmap demo = {}) {
             float thick = clamp1(seekLift.value(at)), scaleY = 1 + (1 - e) * .05f;
             float center = lineY * scaleY;
             float full = halfBar * 2, ht = 4 + 2 * thick;
-            float pos = timed ? clamp1(float(elapsed(at) / track.duration)) : 0.f;
+            float pos = timed ? clamp1(float(elapsed(at) / track.duration)) : clamp1(float(track.fraction));
             float px = cx - halfBar + pos * full;
             r.roundBox(centered(cx, center, full, ht), ht * .5f, 0xffffff, row * .19f);
-            if (timed && pos > 0)
+            if (pos > 0)
                 r.roundBox(
                     RectF(cx - halfBar, center - ht * .5f, max(cx - halfBar + ht, px), center + ht * .5f),
                     ht * .5f, 0xffffff, row * (.78f + .22f * thick));
@@ -299,7 +310,9 @@ void paint(double at, Bitmap demo = {}) {
                 r.caption(L"−" + timestamp(track.duration - played), cx + halfBar, timeY, 70, 12,
                           row * .67f, 520, 0xffffff, 1);
             } else if (hot != Output && hot != Words && hot != CoverArt)
-                r.caption(L"未提供时长", cx, timeY, 152, 12, row * .57f);
+                r.caption(track.fraction >= 0 ? to_wstring(int(round(track.fraction * 100))) + L"%"
+                                              : L"未提供时长",
+                          cx, timeY, 152, 12, row * .57f);
             if (timed && bubble < .01f && (dragging() || (hot == Progress && track.seek && thick > .08f))) {
                 double time = dragging() ? dragTime : seekAt(lightX.to);
                 float previewX = cx - halfBar + full * float(time / track.duration);
@@ -314,8 +327,10 @@ void paint(double at, Bitmap demo = {}) {
                 r.caption(track.device.empty() ? L"声音设置" : track.device, cx, timeY, 192, 12, row * .90f,
                           480);
             } else if ((hot == Words || hot == CoverArt) && bubble < .01f) {
-                r.caption(lyrics.empty() ? L"载入本地 LRC 歌词" : L"点击隐藏或显示歌词", cx, timeY, 185, 12,
-                          row * .83f);
+                r.caption(lyrics.empty() ? (instrumental ? L"纯音乐 · 载入本地歌词" : L"载入本地 LRC 歌词")
+                          : !hasClock()  ? L"滚轮浏览 · 右键换歌词"
+                                         : L"点击收起或展开 · 右键换歌词",
+                          cx, timeY, 185, 12, row * .83f);
             }
             if (bubble > .001f) {
                 r.roundBox(centered(cx, timeY, 195, 22), 10, 0x070b19, row * bubble * .93f);
@@ -334,9 +349,22 @@ void paint(double at, Bitmap demo = {}) {
             control(r, Output, Layout::midX(layout.control(2)), iconsY, iconA, true, at);
             if (more > .1f && !lyrics.empty()) {
                 float fade = clamp1(lyricFade.value(at));
-                wstring line = lyricIndex >= 0 ? lyrics[lyricIndex].second : L"♪";
-                r.caption(line, cx, Layout::lyricY + 4 * (1 - fade), Layout::inner, 14,
-                          row * fade * more / Layout::lyricExtra, 520, color);
+                float a = row * smooth(more / Layout::lyricExtra);
+                float cueCenterY = Layout::lyricY + 4 * (1 - fade);
+                if (lyricIndex > 0)
+                    r.caption(lyrics[lyricIndex - 1].second, cx, cueCenterY - 21, Layout::inner, 12, a * .47f,
+                              450);
+                if (lyricIndex < 0)
+                    r.caption(L"♪", cx, cueCenterY, Layout::inner, 14, a * .85f, 520, color);
+                else
+                    paintLine(r, cueCenterY, Layout::inner, 15, a * fade, color, at);
+                if (music.translation && lyricIndex >= 0 && lyricIndex < int(wordTiming.size()) &&
+                    !wordTiming[lyricIndex].translation.empty())
+                    r.caption(wordTiming[lyricIndex].translation, cx, cueCenterY + 21, Layout::inner, 12,
+                              a * .80f, 450);
+                else if (lyricIndex + 1 < int(lyrics.size()))
+                    r.caption(lyrics[lyricIndex + 1].second, cx, cueCenterY + 21, Layout::inner, 12, a * .54f,
+                              450);
             }
         }
     }

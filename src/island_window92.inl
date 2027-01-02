@@ -30,24 +30,17 @@ void readLyrics() {
         message(L"请选择本机的 .lrc 文件", at);
         return;
     }
-    ifstream f(name, ios::binary | ios::ate);
-    if (!f || f.tellg() <= 0 || f.tellg() > 524288) {
-        message(L"歌词文件不可用或超过 512 KB", at);
+    auto parsed = localLyrics(name);
+    if (parsed.lines.empty()) {
+        message(L"请选择有时间标记的歌词，最大 512 KB", at);
         return;
     }
-    string bytes(size_t(f.tellg()), 0);
-    f.seekg(0);
-    if (!f.read(bytes.data(), bytes.size()))
-        return;
-    auto parsed = parseLyrics(bytes);
-    if (parsed.empty()) {
-        message(L"没有找到歌词时间标记", at);
-        return;
+    if (!track.title.empty()) {
+        if (picked.size() >= 64)
+            picked.clear();
+        picked[songKey()] = name;
     }
-    lyrics = move(parsed);
-    lyricIndex = -1;
-    lyricFade.set(1);
-    go(lyricsOpen, 1, at, .32f);
+    applyLyrics(move(parsed), at, true);
 }
 void click(Hit target, double at) {
     if (target == OpenWeChat) {
@@ -294,7 +287,7 @@ void schedule(double at) {
             seconds = min(seconds, event - at);
     if (pauseUntil && !insideIsland && down == Outside && !flow.to && !flow.active(at))
         seconds = min(seconds, pauseUntil - at);
-    if (flow.to && !calendar() && !taskTab && track.playing && !dragging())
+    if ((flow.to || compactWords.to) && !calendar() && !taskTab && track.playing && !dragging())
         seconds = min(seconds, reduced ? .5 : .075);
     if (seconds < 998)
         SetTimer(window, 2, UINT(clamp(seconds * 1000. + 1, 10., 60000.)), nullptr);
@@ -375,7 +368,11 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
             powerEvent(*reinterpret_cast<POWERBROADCAST_SETTING *>(l), at);
         return TRUE;
     case WM_MOUSEWHEEL:
-        if (calendar() && flow.to && hot != Badge) {
+        if (flow.to && !calendar() && !taskTab && lyricsOpen.to && !lyrics.empty() && !hasClock()) {
+            lyricIndex =
+                clamp(lyricIndex + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), 0, int(lyrics.size()) - 1);
+            dirty = true;
+        } else if (calendar() && flow.to && hot != Badge) {
             agenda.scroll = clamp(agenda.scroll + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), 0,
                                   max(0, agenda.countDay() - 3));
             refreshMeeting(at);
@@ -389,6 +386,7 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         return 0;
     case WM_TIMER:
         if (w == 1) {
+            pumpLyrics(at);
             checkVisibility = true;
             if (owner) {
                 int on = GetKeyState(VK_CAPITAL) & 1;
@@ -500,10 +498,13 @@ bool create(bool useMedia = true) {
     dock();
     if (useMedia)
         source = playing::connect(window);
+    if (source)
+        source->configure(music, options[Options::Media]);
     SetTimer(window, 1, 850, nullptr);
     return true;
 }
 ~Island() {
+    stopLookup();
     wechat.listen(nullptr, false);
     if (window)
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);

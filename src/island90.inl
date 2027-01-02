@@ -1,8 +1,59 @@
 // Keep the opt-in key from v9.0. The music surface owns its entire lifetime.
 bool islandOn90 = false;
 notch::Options islandOptions;
+playing::MusicOptions musicOptions;
+void changeMusic(int id) {
+    auto o = musicOptions;
+    switch (id) {
+    case 900:
+        o.preferred = (o.preferred + 1) % playing::PlayerCount;
+        break;
+    case 901:
+        o.musicFirst = !o.musicFirst;
+        break;
+    case 902:
+        o.web = !o.web;
+        break;
+    case 903:
+        o.bridge = !o.bridge;
+        break;
+    case 904:
+        o.online = !o.online;
+        break;
+    case 905:
+        o.compact = !o.compact;
+        break;
+    case 906:
+        o.word = !o.word;
+        break;
+    case 907:
+        o.translation = !o.translation;
+        break;
+    case 908:
+        o.offset = max(-5000, o.offset - 200);
+        break;
+    case 909:
+        o.offset = 0;
+        break;
+    case 910:
+        o.offset = min(5000, o.offset + 200);
+        break;
+    default:
+        return;
+    }
+    if (!test && !atomicWrite(dataDir / L"music.tsv", o.save())) {
+        notice(L"未能保存音乐设置");
+        return;
+    }
+    musicOptions = o;
+    if (island)
+        island->updateMusic(o, playing::clock());
+}
 array<Motion, notch::Options::Count> islandSwitch;
 void loadIslandOptions() {
+    auto music = lines(dataDir / L"music.tsv");
+    if (!music.empty())
+        musicOptions.load(music.front());
     auto v = lines(dataDir / L"island.tsv");
     if (!v.empty())
         islandOptions.load(v.front());
@@ -31,6 +82,7 @@ void switchIslandOption(int slot) {
                 notice(L"Windows 暂时无法接收微信任务栏提醒");
         }
         if (slot == notch::Options::Media && island->source) {
+            island->source->configure(musicOptions, next[notch::Options::Media]);
             island->checkVisibility = true;
             island->receive(island->source->read(), at);
         }
@@ -83,6 +135,7 @@ void syncIsland90() {
     if (!island) {
         island = make_shared<notch::Island>();
         island->options = islandOptions;
+        island->music = musicOptions;
         nextStatus96 = 0;
         if (!island->create()) {
             island.reset();

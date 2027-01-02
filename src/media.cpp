@@ -38,6 +38,13 @@
 #include "nowplaying.h"
 #include <winrt/Windows.Media.Control.h>
 #include <mmdeviceapi.h>
+#include <audiopolicy.h>
+#include <oleacc.h>
+#include <map>
+#include <winhttp.h>
+#pragma comment(lib,"oleacc.lib")
+#pragma comment(lib,"winhttp.lib")
+#pragma comment(lib,"oleaut32.lib")
 #include <wrl/implements.h>
 #include <winrt/Windows.UI.Notifications.h>
 #include <endpointvolume.h>
@@ -630,3 +637,4 @@ Content load(const std::wstring &path, int page, bool folder, bool audio, bool r
 }
 } // namespace preview
 #include "nowplaying.inl"
+#include "lyric_service.inl"

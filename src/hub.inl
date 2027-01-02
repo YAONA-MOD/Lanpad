@@ -74,7 +74,7 @@ void paintSettings() {
     if(zone(800,centered(113,623,180,43)) && hub<30) r.roundBox(centered(113,623,180,43),14,0xffffff,a*.11f);
     r.symbol(0xe945,48,623,18,a);
     r.caption(L"效率中心",74,623+downAmount(800),121,17,a,600,0xffffff,-1);
-    r.caption(L"Lanpad   10.0.0", 112, 655, 165, 12, a * .53f, 450);
+    r.caption(L"Lanpad   10.1.0", 112, 655, 165, 12, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
@@ -83,7 +83,7 @@ void paintSettings() {
         L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",       L"主题与桌面",
         L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",   L"创意工作流",
         L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录", L"应用资料库",
-        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源", L"效率中心",L"智能工作区",L"文件中转站",L"灵动岛与剪贴板",L"外观与社区",L"本地扩展",L"窗口管理",L"上岛内容",L"桌面模式"};
+        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源", L"效率中心",L"智能工作区",L"文件中转站",L"灵动岛与剪贴板",L"外观与社区",L"本地扩展",L"窗口管理",L"上岛内容",L"桌面模式",L"音乐与歌词"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -1020,7 +1020,7 @@ void hubAction(int id) {
         notice(L"已恢复初始外观、布局参数和交互偏好");
         break;
     case 226:
-        setHub(hub==38?3:hub==37?33:hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
+        setHub(hub==38?3:(hub==37||hub==39)?33:hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
         break;
     case 221:
         setHub(10);

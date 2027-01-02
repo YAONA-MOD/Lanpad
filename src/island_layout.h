@@ -14,7 +14,7 @@ struct Layout {
     static constexpr float progressY = inset + art + 18, timeY = progressY + 14;
     static constexpr float transportY = timeY + 42, controlSide = 44;
     static constexpr float playerHeight = transportY + controlSide / 2 + inset;
-    static constexpr float lyricExtra = 28, lyricY = playerHeight - inset + 18;
+    static constexpr float lyricExtra = 70, lyricY = playerHeight - inset + 38;
     static constexpr float dayTop = inset + bandHeight + 4, dayHeight = 48;
     static constexpr float listTop = dayTop + dayHeight + 6, dayRow = 32;
     static constexpr float tasksTop = inset + bandHeight + gap, taskRow = 40, tallTask = 60;

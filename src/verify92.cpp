@@ -58,6 +58,7 @@ static int verify(bool film) {
     constexpr float x = Island::cx;
     if (!film) {
 #include "verify_island_activities.inl"
+#include "verify_music.inl"
         auto cues =
             notch::parseLyrics("[offset:60]\r\n[00:12.83][01:44]first\r\n[00:02]second\n[00:60.50]bad\n");
         expect(cues.size() == 3 && abs(cues[0].first - 1.94) < .001 && cues[2].second == L"first",
@@ -475,6 +476,12 @@ static int verify(bool film) {
     s.reveal.set(0);
     s.receive(sample, 1);
     frame(1.5, L"island-compact.png");
+    s.applyLyrics(notch::timedLyrics("[01:26]<01:26>风把<01:27>晨雾<01:29>吹向山的另一边<01:32>"), 1.51);
+    s.tick(1.53);
+    frame(1.94, L"island-compact-lyrics.png");
+    s.resetLyrics(1.96);
+    s.compactWords.set(0);
+    s.lyricsOpen.set(0);
     s.movePointer({x, 1}, 2);
     s.tick(2.22);
     frame(2.27, L"island-mid.png");
@@ -484,7 +491,9 @@ static int verify(bool film) {
     s.pointerDown({x + 32, 103}, 3.1);
     frame(3.5, L"island-scrub.png");
     s.pointerUp({x + 32, 103}, 3.6);
-    s.lyrics = notch::parseLyrics("[00:01]风把晨雾吹向山的另一边");
+    s.applyLyrics(notch::timedLyrics("[00:00]清晨的第一束光\n[00:01]风把晨雾吹向山的另一边\n[00:01]The mist "
+                                     "drifts over the ridge\n[09:21]穿过山谷"),
+                  4);
     s.lyricsOpen.set(1);
     s.tick(4.1);
     frame(4.5, L"island-lyrics.png");
@@ -741,7 +750,7 @@ static int verifyDesktop(bool software) {
     return failures ? 1 : 0;
 }
 // 200% 缩放下，实际执行着色、内容绘制并读回像素，计时不包含显示器等待。
-static int benchmarkSplit(bool cpu) {
+static int benchmarkSplit(bool cpu, bool music = false) {
     Island s;
     s.scale = 2;
     s.createSurface(cpu);
@@ -749,7 +758,18 @@ static int benchmarkSplit(bool cpu) {
     playing::Snapshot audio;
     audio.track.available = audio.track.playing = true;
     audio.track.revision = 1;
+    if (music) {
+        audio.track.title = L"合成时钟测试";
+        audio.track.artist = L"Lanpad";
+        audio.track.duration = 180;
+    }
     s.receive(audio, 0);
+    if (music) {
+        s.applyLyrics(notch::timedLyrics("[00:00]准备\n[00:01]<00:01>前半段<00:02>后半段<00:03>\n[00:03]结束"),
+                      .01);
+        s.expand(true, .1);
+        s.tick(.7);
+    }
     s.work = {0xe896, L"下载更新", L"68%", .68f};
     s.updateActivity(1);
     s.work = {};
@@ -764,6 +784,8 @@ static int benchmarkSplit(bool cpu) {
         double t = i < 0 ? .95 : i < 120 ? 1. + .45 * i / 119 : 2. + .39 * (i - 120) / 119;
         auto b = s.shape(t), d = s.satellite(t);
         auto start = chrono::steady_clock::now();
+        if (music)
+            s.tick(max(t, 1.));
         s.paint(t);
         check(pixels->CopyFromBitmap(nullptr, r.screen.Get(), nullptr));
         D2D1_MAPPED_RECT map;
@@ -775,6 +797,11 @@ static int benchmarkSplit(bool cpu) {
             return map.bits[unsigned(y * 2) * map.pitch + unsigned(x * 2) * 4 + 3];
         };
         float space = d.cx - d.half - b.cx - b.half;
+        if (music) {
+            bad += alpha(b.cx, notch::Layout::lyricY) < 160 || alpha(4, 3) != 0 || s.lyricIndex != 1;
+            check(pixels->Unmap());
+            continue;
+        }
         if (space >= 2 && space <= 5.75f) {
             ++seams;
             bad += alpha(b.cx + b.half + space / 2, 19) < 160;
@@ -787,16 +814,19 @@ static int benchmarkSplit(bool cpu) {
         check(pixels->Unmap());
     }
     sort(times.begin(), times.end());
-    cout << "Split & merge WARP=" << r.software << " frames=" << times.size() << " median_ms=" << times[119]
-         << " p95_ms=" << times[227] << " joins=" << seams << " gaps=" << gaps << " failed=" << bad << endl;
-    return bad || !seams || !gaps || (cpu && !r.software);
+    cout << (music ? "Lyrics WARP=" : "Split & merge WARP=") << r.software << " frames=" << times.size()
+         << " median_ms=" << times[119] << " p95_ms=" << times[227] << " joins=" << seams << " gaps=" << gaps
+         << " failed=" << bad << endl;
+    return bad || (!music && (!seams || !gaps)) || (cpu && !r.software);
 }
 int main(int argc, char **argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     OleInitialize(nullptr);
     int result = 1;
     try {
-        if (argc > 1 && string(argv[1]) == "--benchmark-split")
+        if (argc > 1 && string(argv[1]) == "--benchmark-music")
+            result = benchmarkSplit(argc > 2 && string(argv[2]) == "--cpu", true);
+        else if (argc > 1 && string(argv[1]) == "--benchmark-split")
             result = benchmarkSplit(argc > 2 && string(argv[2]) == "--cpu");
         else if (argc > 1 && string(argv[1]) == "--desktop")
             result = verifyDesktop(argc > 2 && string(argv[2]) == "--cpu");

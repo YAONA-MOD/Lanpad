@@ -28,6 +28,18 @@ int verifyIslandUI() {
     u.openSettings();
     u.hubAction(803);
     shot(L"island-settings.png");
+    u.hubAction(809);
+    shot(L"island-music.png");
+    expect(u.hub == 39 && !u.musicOptions.online && u.musicOptions.bridge && u.musicOptions.web,
+           "music defaults");
+    for (int id = 900; id <= 910; ++id)
+        u.hubAction(id);
+    expect(u.musicOptions.preferred == playing::QQ && !u.musicOptions.web && u.musicOptions.online &&
+               u.musicOptions.offset == 200,
+           "music controls");
+    u.musicOptions = {};
+    u.chromeKey(VK_ESCAPE);
+    expect(u.hub == 33, "music settings back to island");
     u.hubAction(807);
     shot(L"island-options.png");
     auto defaults = u.islandOptions.on;
@@ -49,6 +61,14 @@ int verifyIslandUI() {
     auto center = lines(dataDir / L"center.tsv"), agenda = lines(dataDir / L"agenda.tsv");
     auto layout = lines(dataDir / L"layout.conf");
     u.test = false;
+    u.changeMusic(900);
+    u.changeMusic(908);
+    u.musicOptions = {};
+    u.loadIslandOptions();
+    expect(u.musicOptions.preferred == playing::QQ && u.musicOptions.offset == -200 && !u.musicOptions.online,
+           "music preferences persist");
+    u.musicOptions = {};
+    u.changeMusic(909);
     u.switchIslandOption(notch::Options::WeChat);
     u.test = true;
     u.islandOptions = {};

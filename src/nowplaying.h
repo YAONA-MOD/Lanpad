@@ -1,5 +1,7 @@
 #pragma once
 #include "media.h"
+#include "music_sources.h"
+#include <vector>
 #include <array>
 #include <algorithm>
 #include <chrono>
@@ -14,7 +16,10 @@ inline double clock() {
 }
 enum class Action { None, Previous, Toggle, Next, Seek };
 struct Track {
-    std::wstring source, title, artist, device;
+    std::wstring source, title, artist, device, album;
+    bool timed = false, bridge = false;
+    double fraction = -1;
+    DWORD process = 0;
     std::shared_ptr<const preview::Image> art;
     uint64_t revision = 0;
     bool available = false, playing = false, previous = false, toggle = false, next = false, seek = false;
@@ -32,10 +37,21 @@ struct Snapshot {
 };
 struct Controller {
     virtual ~Controller() = default;
+    virtual void configure(const MusicOptions &, bool) {}
     virtual Snapshot read() = 0;
-    virtual bool notificationsMuted() const { return false; }
+    virtual bool notificationsMuted() const {
+        return false;
+    }
     virtual void display(bool visible, bool meter) = 0;
     virtual void command(Action op, uint64_t revision, double position = 0) = 0;
 };
 std::unique_ptr<Controller> connect(HWND sink);
+std::vector<Track> compatiblePlayers();
+struct SongText {
+    std::string synced, plain;
+    double duration = 0;
+    bool instrumental = false;
+};
+SongText matchLyrics(const std::wstring &json, const Track &song);
+SongText findLyrics(const Track &song);
 } // namespace playing

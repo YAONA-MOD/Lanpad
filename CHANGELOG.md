@@ -42,6 +42,14 @@
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
 
+## [10.1.0 · 灵动岛音乐与歌词](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.1.0)
+
+2027-01-02 · Windows x64 · 4.04 MiB
+
+新增 QQ 音乐、网易云音乐、酷狗音乐、波点音乐、汽水音乐和酷我音乐的来源识别。可以选择首选播放器，单独关闭浏览器上岛。支持收起时显示歌词、展开看译文、逐字高亮和偏移调节。本地 LRC 优先，LRCLIB 联网匹配默认关闭。进度与可用按钮取决于播放器版本。
+
+**实测** 200% 缩放下测试展开的逐字歌词，每轮绘制 240 帧，三轮帧耗时 P95 的中位数为 GPU 0.71 ms、软件渲染 5.10 ms。包含离屏绘制和像素读回，不含屏幕刷新等待。
+
 ## [10.0.0 · 桌面模式与批量隐藏](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.0.0)
 
 2027-01-02 · Windows x64 · 3.94 MiB

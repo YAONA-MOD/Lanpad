@@ -7,6 +7,7 @@ using Manager = GlobalSystemMediaTransportControlsSessionManager;
 using Playback = GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 using namespace std::chrono_literals;
 
+#include "player_bridge.inl"
 struct Mailbox {
     std::atomic<bool> notificationsMuted{false};
     std::mutex lock;
@@ -14,6 +15,15 @@ struct Mailbox {
     HWND sink = nullptr;
     bool dirty = true, metadata = true, visible = false, meter = false, stop = false, pending = false;
     Snapshot last;
+    MusicOptions options;
+    bool mediaEnabled = false, legacyFailure = false;
+    std::vector<Track> legacy;
+    std::condition_variable playerWake;
+    struct LegacyCommand {
+        Track target;
+        Action action;
+    };
+    std::deque<LegacyCommand> pendingPlayer;
     bool changedDevice = false;
     void alert(UINT event, WPARAM value, LPARAM extra = 0) {
         std::lock_guard guard(lock);
@@ -68,10 +78,18 @@ struct AudioEvents final
             }
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override {
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override {
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override {
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override {
+        return S_OK;
+    }
 };
 struct Output {
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> devices;
@@ -233,6 +251,63 @@ static bool execute(const Session &session, const Track &track, const Mailbox::C
     }
 }
 
+// Accessibility providers are out of process. Keep all of their calls off
+// both the compositor and the media transport thread.
+static void compatibility(const std::shared_ptr<Mailbox> &box) {
+    preview::Apartment apartment;
+    std::unique_lock lock(box->lock);
+    auto active = [&] { return box->visible && box->mediaEnabled && box->options.bridge; };
+    while (!box->stop) {
+        if (!active()) {
+            box->legacy.clear();
+            box->pendingPlayer.clear();
+            box->playerWake.wait(lock, [&] { return box->stop || active(); });
+            continue;
+        }
+        auto commands = std::move(box->pendingPlayer);
+        box->pendingPlayer.clear();
+        lock.unlock();
+        std::vector<Track> tracks;
+        bool failed = false;
+        try {
+            auto controls = readPlayers();
+            for (auto &cmd : commands) {
+                bool ok = false;
+                for (auto &p : controls) {
+                    auto &t = p.track;
+                    if (t.process == cmd.target.process && t.source == cmd.target.source &&
+                        t.title == cmd.target.title && t.artist == cmd.target.artist &&
+                        (cmd.action != Action::Toggle || cmd.target.playing == t.playing)) {
+                        ok = p.command(cmd.action);
+                        break;
+                    }
+                }
+                failed |= !ok;
+            }
+            for (auto &p : controls)
+                tracks.push_back(std::move(p.track));
+        } catch (...) {
+            failed = !commands.empty();
+        }
+        lock.lock();
+        if (!active() || box->stop)
+            continue;
+        bool signal = failed || !box->legacy.empty() || !tracks.empty();
+        bool live = std::any_of(tracks.begin(), tracks.end(), [](auto &p) { return p.playing; });
+        box->legacy = std::move(tracks);
+        if (signal) {
+            box->legacyFailure |= failed;
+            box->dirty = true;
+            box->ready.notify_one();
+        }
+        box->playerWake.wait_for(lock,
+                                 !commands.empty()     ? 190ms
+                                 : live                ? 900ms
+                                 : box->legacy.empty() ? 3500ms
+                                                       : 1800ms,
+                                 [&] { return box->stop || !active() || !box->pendingPlayer.empty(); });
+    }
+}
 static void listen(const std::shared_ptr<Mailbox> &box) {
     preview::Apartment apartment;
     auto notify = [weak = std::weak_ptr<Mailbox>(box)](bool reload) {
@@ -246,6 +321,14 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
     Manager::CurrentSessionChanged_revoker current;
     Manager::SessionsChanged_revoker sessions;
     Session session{nullptr};
+    struct Watch {
+        Session item{nullptr};
+        Session::PlaybackInfoChanged_revoker playback;
+    };
+    std::vector<Watch> watched;
+    Session system{nullptr};
+    std::vector<Session> pool;
+    double enumerateAt = 0;
     Session::MediaPropertiesChanged_revoker meta;
     Session::TimelinePropertiesChanged_revoker time;
     Session::PlaybackInfoChanged_revoker state;
@@ -256,6 +339,9 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
     auto &track = snap.track;
     for (;;) {
         bool visible = false, meter = false, reload = false, changed = false, deviceChanged = false;
+        MusicOptions prefs;
+        bool enabled = false, legacyFailure = false;
+        std::vector<Track> legacy;
         std::deque<Mailbox::Command> commands;
         {
             std::unique_lock hold(box->lock);
@@ -274,28 +360,127 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
             changed = std::exchange(box->dirty, false);
             deviceChanged = std::exchange(box->changedDevice, false);
             commands.swap(box->commands);
+            prefs = box->options;
+            enabled = box->mediaEnabled;
+            if (enabled && prefs.bridge)
+                legacy = box->legacy;
+            legacyFailure = std::exchange(box->legacyFailure, false);
         }
-        snap.failed = false;
+        snap.failed = legacyFailure;
         if (changed || !commands.empty() || snap.unavailable || clock() >= nextRead)
             try {
                 nextRead = clock() + 3.;
-                if (!manager) {
-                    auto handle = result(Manager::RequestAsync());
-                    if (!handle)
-                        throw E_FAIL;
-                    current = handle.CurrentSessionChanged(winrt::auto_revoke, notify(true));
-                    sessions = handle.SessionsChanged(winrt::auto_revoke, notify(true));
-                    manager = std::move(handle);
+                if (enabled && !manager)
+                    try {
+                        auto handle = result(Manager::RequestAsync());
+                        if (!handle)
+                            throw E_FAIL;
+                        current = handle.CurrentSessionChanged(winrt::auto_revoke, notify(true));
+                        sessions = handle.SessionsChanged(winrt::auto_revoke, notify(true));
+                        manager = std::move(handle);
+                    } catch (...) {
+                        if (legacy.empty())
+                            throw;
+                    }
+                Session chosen{nullptr};
+                int rank = -1;
+                std::vector<Session> available;
+                if (!enabled) {
+                    pool.clear();
+                    system = nullptr;
                 }
-                auto chosen = manager.GetCurrentSession();
+                // On some systems successive GetSessions calls return fresh COM wrappers.
+                // Keep the session objects and subscriptions stable on ordinary timeline ticks.
+                if (enabled && manager && (reload || clock() >= enumerateAt || snap.unavailable)) {
+                    pool.clear();
+                    system = nullptr;
+                    enumerateAt = clock() + 30.;
+                    try {
+                        system = manager.GetCurrentSession();
+                    } catch (...) {
+                    }
+                    try {
+                        for (auto const &item : manager.GetSessions())
+                            pool.push_back(item);
+                    } catch (...) {
+                        if (!system && legacy.empty())
+                            throw;
+                    }
+                    if (system && std::find(pool.begin(), pool.end(), system) == pool.end()) {
+                        auto source = field(system.SourceAppUserModelId());
+                        auto same = [&](auto &item) {
+                            try {
+                                return item && field(item.SourceAppUserModelId()) == source;
+                            } catch (...) {
+                                return false;
+                            }
+                        };
+                        auto found = std::find_if(pool.begin(), pool.end(), same);
+                        if (found != pool.end() && std::find_if(found + 1, pool.end(), same) == pool.end())
+                            *found = system;
+                        else
+                            pool.push_back(system);
+                    }
+                }
+                if (enabled && manager) {
+                    for (auto const &item : pool)
+                        try {
+                            if (!item)
+                                continue;
+                            auto status = item.GetPlaybackInfo();
+                            if (!status)
+                                continue;
+                            available.push_back(item);
+                            auto id = identify(field(item.SourceAppUserModelId()));
+                            auto s = status.PlaybackStatus();
+                            if (s == Playback::Closed || s == Playback::Stopped)
+                                continue;
+                            auto weight =
+                                score(id, s == Playback::Playing, item == system, item == session, prefs);
+                            if (weight > rank) {
+                                rank = weight;
+                                chosen = item;
+                            }
+                        } catch (...) {
+                        }
+                }
+                // Non-current sessions can resume without a CurrentSessionChanged event.
+                std::erase_if(watched, [&](auto &w) {
+                    return std::find(available.begin(), available.end(), w.item) == available.end();
+                });
+                for (auto &item : available) {
+                    if (watched.size() >= 32 ||
+                        std::any_of(watched.begin(), watched.end(), [&](auto &w) { return w.item == item; }))
+                        continue;
+                    try {
+                        watched.push_back({item, item.PlaybackInfoChanged(winrt::auto_revoke, notify(false))});
+                    } catch (...) {
+                    }
+                }
+                const Track *fallback = nullptr;
+                for (auto &candidate : legacy) {
+                    auto type = identify(candidate.source);
+                    if (chosen && identify(field(chosen.SourceAppUserModelId())) == type && rank >= 1000)
+                        continue;
+                    auto weight = score(type, candidate.playing, false,
+                                        track.bridge && track.process == candidate.process, prefs);
+                    if (weight > rank) {
+                        rank = weight;
+                        fallback = &candidate;
+                    }
+                }
+                if (fallback)
+                    chosen = nullptr;
                 if (chosen != session) {
                     meta.revoke();
                     time.revoke();
                     state.revoke();
                     session = chosen;
-                    track = {};
-                    snap.levels = {};
-                    origin = 0;
+                    if (!session || track.bridge || field(session.SourceAppUserModelId()) != track.source) {
+                        track = {};
+                        snap.levels = {};
+                        origin = 0;
+                    }
                     if (session) {
                         meta = session.MediaPropertiesChanged(winrt::auto_revoke, notify(true));
                         time = session.TimelinePropertiesChanged(winrt::auto_revoke, notify(false));
@@ -303,7 +488,27 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
                         reload = true;
                     }
                 }
-                if (session) {
+                if (fallback) {
+                    bool same = track.bridge && track.process == fallback->process &&
+                                track.source == fallback->source && track.title == fallback->title &&
+                                track.artist == fallback->artist;
+                    auto revision = same ? track.revision : ++serial;
+                    track = *fallback;
+                    track.revision = revision;
+                    for (auto &cmd : commands) {
+                        if (cmd.revision != revision || cmd.op == Action::Seek) {
+                            snap.failed = true;
+                            continue;
+                        }
+                        std::lock_guard guard(box->lock);
+                        if (box->pendingPlayer.size() < 3)
+                            box->pendingPlayer.push_back({track, cmd.op});
+                        box->playerWake.notify_one();
+                    }
+                } else if (!session) {
+                    track = {};
+                    snap.levels = {};
+                } else {
                     if (reload || !track.revision) {
                         auto data = result(session.TryGetMediaPropertiesAsync());
                         if (!data)
@@ -312,14 +517,16 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
                         if (artist.empty())
                             artist = field(data.AlbumArtist());
                         auto source = field(session.SourceAppUserModelId());
+                        auto album = field(data.AlbumTitle());
                         if (!track.revision || title != track.title || artist != track.artist ||
-                            source != track.source) {
+                            source != track.source || album != track.album) {
                             track = {};
                             track.revision = ++serial;
                             origin = 0;
                             track.title = title;
                             track.artist = artist;
                             track.source = source;
+                            track.album = album;
                             snap.levels = {};
                         }
                         track.art = artwork(data);
@@ -340,9 +547,15 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
                     track.next = controls.IsNextEnabled();
                     auto rate = play.PlaybackRate();
                     track.rate = rate && std::isfinite(rate.Value()) ? std::clamp(rate.Value(), 0., 8.) : 1.;
-                    auto tl = session.GetTimelineProperties();
+                    decltype(session.GetTimelineProperties()) tl{nullptr};
+                    try {
+                        tl = session.GetTimelineProperties();
+                    } catch (...) {
+                    }
                     track.captured = clock();
-                    track.seek = false;
+                    track.seek = track.timed = false;
+                    track.duration = track.position = 0;
+                    track.fraction = -1;
                     if (tl) {
                         origin = Seconds(tl.StartTime()).count();
                         track.duration = std::max(0., Seconds(tl.EndTime()).count() - origin);
@@ -353,10 +566,29 @@ static void listen(const std::shared_ptr<Mailbox> &box) {
                         if (track.maxSeek == 0)
                             track.maxSeek = track.duration;
                         track.seek = controls.IsPlaybackPositionEnabled() && track.maxSeek > track.minSeek;
+                        track.timed = track.duration > 0 && track.duration < 86400;
+                        if (!track.timed) {
+                            track.duration = 0;
+                            track.seek = false;
+                        }
                         auto delta = Seconds(winrt::clock::now() - tl.LastUpdatedTime()).count();
                         track.position = std::max(0., Seconds(tl.Position()).count() - origin);
-                        if (track.playing && delta > 0 && delta < 86400)
+                        if (track.timed && track.playing && delta > 0 && delta < 86400)
                             track.position += delta * track.rate;
+                    }
+                    if (!track.timed) {
+                        for (auto &alt : legacy)
+                            if (identify(alt.source) == identify(track.source) && !alt.title.empty() &&
+                                track.title == alt.title) {
+                                track.fraction = alt.fraction;
+                                if (alt.timed) {
+                                    track.timed = true;
+                                    track.position = alt.position;
+                                    track.duration = alt.duration;
+                                    track.captured = alt.captured;
+                                }
+                                break;
+                            }
                     }
                     for (auto &cmd : commands) {
                         if (!execute(session, track, cmd, origin))
@@ -404,6 +636,12 @@ struct SystemController final : Controller {
     std::thread worker;
     explicit SystemController(HWND sink) {
         box->sink = sink;
+        std::thread([mail = box] {
+            try {
+                compatibility(mail);
+            } catch (...) {
+            }
+        }).detach();
         worker = std::thread([mail = box] {
             try {
                 listen(mail);
@@ -421,9 +659,22 @@ struct SystemController final : Controller {
             box->sink = nullptr;
         }
         box->ready.notify_one();
+        box->playerWake.notify_one();
         worker.join();
     }
-    bool notificationsMuted() const override { return box->notificationsMuted.load(); }
+    void configure(const MusicOptions &opt, bool enabled) override {
+        std::lock_guard guard(box->lock);
+        if (box->options == opt && box->mediaEnabled == enabled)
+            return;
+        box->options = opt;
+        box->mediaEnabled = enabled;
+        box->dirty = box->metadata = true;
+        box->playerWake.notify_one();
+        box->ready.notify_one();
+    }
+    bool notificationsMuted() const override {
+        return box->notificationsMuted.load();
+    }
     Snapshot read() override {
         std::lock_guard guard(box->lock);
         box->pending = false;
@@ -440,6 +691,7 @@ struct SystemController final : Controller {
         if (visible == box->visible && meter == box->meter)
             return;
         box->visible = visible;
+        box->playerWake.notify_one();
         box->meter = meter;
         box->dirty = true;
         box->ready.notify_one();

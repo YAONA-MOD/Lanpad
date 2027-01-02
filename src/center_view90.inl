@@ -58,10 +58,10 @@ if (hub == 30) {
     choices(825, -1, 583, {L"转 PNG", L"转 WebP", L"批量重命名"});
     caption(task90.valid() ? L"后台处理中…" : L"转换输出到原目录，跳过同名文件。WebP 需自选 FFmpeg。", 633);
 } else if (hub == 33) {
-    group(105, 112);
-    row(830, 136, L"桌面灵动岛", islandOn90 ? L"开启" : L"关闭");
-    row(807, 186, L"上岛内容", L"活动、提醒与隐私");
-    caption(L"点击顶边小条搜索，悬停看周历。点击正在进行的活动查看详情。", 239);
+    group(105, 150);
+    row(830, 132, L"桌面灵动岛", islandOn90 ? L"开启" : L"关闭");
+    row(807, 180, L"上岛内容", L"活动、提醒与隐私");
+    row(809, 228, L"音乐与歌词", playing::names[musicOptions.preferred]);
     group(264, 112);
     row(831, 295, L"记录最近 20 条纯文本", listening90 ? L"开启" : L"关闭");
     row(832, 345, L"清除临时剪贴板记录", to_wstring(clips90.size()) + L" 条");
@@ -71,6 +71,39 @@ if (hub == 30) {
     row(833, 498, L"根据本次使用顺序建议下一应用",
         predict90 ? (historyOn ? L"开启" : L"需开启搜索记录") : L"关闭");
     choices(866, -1, 588, {L"颜色选择器", L"截图", L"计算器"});
+} else if (hub == 39) {
+    auto &o = musicOptions;
+    wstring info = L"开启桌面灵动岛和「正在播放」后生效";
+    if (islandOn90 && islandOptions[notch::Options::Media]) {
+        info = L"等待播放 · 点击首选播放器切换，暂停后自动跟随其他音乐";
+        if (island && island->track.available)
+            info = L"当前播放 · " + notch::Island::sourceName(island->track.source) +
+                   (island->track.bridge ? L" · 兼容模式" : L" · 系统媒体");
+    }
+    caption(info, 111);
+    group(136, 192);
+    group(342, 192);
+    row(900, 162, L"首选播放器", playing::names[o.preferred]);
+    auto musicToggle = [&](int id, float y, const wchar_t *label, bool on) {
+        bool hot = zone(id, centered(509, y, 514, 44));
+        if (hot)
+            r.roundBox(centered(509, y, 514, 44), 12, 0xffffff, .085f * a);
+        r.caption(label, 265, y, 417, 16, a, 500, 0xffffff, -1);
+        toggleGlass(y, float(on), hot);
+    };
+    musicToggle(901, 209, L"同时播放时优先音乐软件", o.musicFirst);
+    musicToggle(902, 255, L"允许浏览器媒体上岛", o.web);
+    musicToggle(903, 301, L"兼容模式 · 读取播放器窗口和播放栏", o.bridge);
+    musicToggle(904, 369, L"联网匹配歌词 · 向 LRCLIB 发送歌名和歌手", o.online);
+    musicToggle(905, 415, L"收起时显示当前歌词", o.compact);
+    musicToggle(906, 461, L"逐字高亮 · 需要逐字时间标记", o.word);
+    musicToggle(907, 507, L"显示同一时间的译文", o.translation);
+    r.caption(L"歌词偏移", 265, 570, 100, 16, a, 500, 0xffffff, -1);
+    button(908, 431, 570, 112, L"延后 0.2 秒");
+    button(909, 567, 570, 132, (o.offset > 0 ? L"+" : wstring()) + to_wstring(o.offset) + L" ms · 重置");
+    button(910, 702, 570, 112, L"提前 0.2 秒");
+    caption(L"右键歌词按钮选择本地 LRC。没有时间进度时，可用滚轮浏览歌词。", 620);
+    caption(L"本地歌词优先。歌曲不匹配或网络不可用时，仍可使用播放控制。", 649);
 } else if (hub == 37) {
     caption(islandOn90 ? L"只控制顶部显示。关闭某项会隐藏它，后台任务继续运行。"
                        : L"灵动岛已关闭。可先选择内容，再返回开启灵动岛。", 116);
