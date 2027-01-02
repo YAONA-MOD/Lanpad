@@ -42,14 +42,14 @@
   </header>
   <div class="hero section">
   <div class="intro">
-    <a class="version" href="#updates"><i></i><span data-version>v9.8.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
+    <a class="version" href="#updates"><i></i><span data-version>v10.0.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
     <h1>岚<span>·</span>启动台</h1>
-    <p>轻巧的 Windows 原生启动台。<br>找到文件，预览设计稿，一键恢复工作区。</p>
+    <p>轻巧的 Windows 原生启动台。<br>批量整理应用，也可以把岚设为日常桌面。</p>
     <div class="actions">
       <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载 Windows 版</a>
       <button class="watch pill" data-start="0" aria-haspopup="dialog"><svg><use href="#play"/></svg>观看宣传片 <span>02:09</span></button>
     </div>
-    <div class="meta">Windows x64 <b>·</b> <span data-size>3.83 MiB</span> <b>·</b> 免费开源</div>
+    <div class="meta">Windows x64 <b>·</b> <span data-size>3.94 MiB</span> <b>·</b> 免费开源</div>
     <a class="traffic" href="#counting" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>官网浏览 <strong data-views></strong></span><b></b>
@@ -177,14 +177,19 @@
 <a href="https://github.com/YAONA-MOD/Lanpad/blob/main/CHANGELOG.md">完整数据与复测步骤 ↗</a></details></div></section>
 <section class="section history" id="updates" aria-labelledby="log-title">
 <div class="history-head"><h2 id="log-title">更新日志</h2><div class="switches" hidden role="group" aria-label="按主版本筛选">
-<button data-major="" aria-pressed="true">全部 20</button>
+<button data-major="" aria-pressed="true">全部 21</button>
+<button data-major="10" aria-pressed="false">10.x</button>
 <button data-major="9" aria-pressed="false">9.x</button>
 <button data-major="7" aria-pressed="false">7.x</button>
 <button data-major="6" aria-pressed="false">6.x</button>
 <button data-major="5" aria-pressed="false">5.x</button>
 <button data-major="4" aria-pressed="false">4.x</button>
 </div></div><div class="entries">
-<details id="v9.8.0" data-series="9" open><summary><b>9.8.0</b><span>灵动岛 · 微信提醒与多任务</span><time>2027-01-02</time></summary>
+<details id="v10.0.0" data-series="10" open><summary><b>10.0.0</b><span>桌面模式与批量隐藏</span><time>2027-01-02</time></summary>
+<div class="note"><p>在启动台和文件夹里框选或跨页多选，一次隐藏多个应用，Ctrl + Z 可撤销。新增默认关闭的桌面模式，可与启动台同步排列或保留独立布局，右键可仅在桌面隐藏。桌面文件跟随目录变化，双击空白处可暂时隐藏图标，托盘可随时切回 Windows 桌面。</p>
+<p class="measured"><strong>实测</strong> 1920 × 1080 桌面网格，三轮帧耗时 P95 的中位数为 GPU 2.54 ms、软件渲染 5.73 ms，含像素读回。批量隐藏 151 个应用再撤销，含两次配置保存，P95 为 2.73 ms。桌面窗口静置 3 秒新增 0 帧。</p>
+<div>Windows x64 · 3.94 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.0.0">GitHub 发布页 ↗</a></div></div></details>
+<details id="v9.8.0" data-series="9"><summary><b>9.8.0</b><span>灵动岛 · 微信提醒与多任务</span><time>2027-01-02</time></summary>
 <div class="note"><p>可分别选择上岛内容。开启微信提醒后，微信请求任务栏闪动时只显示「微信有新消息」，点击回到微信。此功能默认关闭，不读取聊天内容。下载、文件处理、专注和会议可以同时查看。统一播放器、周历和顶部搜索的四边留白，减少无关的暂停媒体和重复提醒。</p>
 <p class="measured"><strong>实测</strong> 200% 缩放下，每轮绘制 240 帧分裂与融合动画，三轮取中位数。GPU 帧耗时 P95 为 0.82 ms，CPU 软件渲染为 4.68 ms。测试包含离屏绘制和像素读回，不含屏幕刷新等待。另通过 24 项桌面合成、点击穿透和任务栏信号检查。</p>
 <div>Windows x64 · 3.83 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.8.0">GitHub 发布页 ↗</a></div></div></details>
@@ -260,7 +265,7 @@
   <div class="downloadPanel">
     <img class="appmark" src="./assets/lan.png?v=772" width="72" height="72" loading="lazy" alt="">
     <h2>安装岚启动台</h2>
-    <p><span data-version>v9.8.0</span>　Windows x64　<span data-size>3.83 MiB</span></p>
+    <p><span data-version>v10.0.0</span>　Windows x64　<span data-size>3.94 MiB</span></p>
     <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Setup.exe"><svg><use href="#win"/></svg>下载最新安装包</a>
     <p class="verify"><a href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a></p>
   </div>

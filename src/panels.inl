@@ -125,7 +125,7 @@ void paintList(bool sub) {
             r.icon(cat.apps.at(ui.key), 34, 34, 35, a);
         r.caption(title, 63, 25, width - 82, 16, a, 600, 0xffffff, -1);
         wstring note = group            ? to_wstring(folderView.at(ui.key).size()) + L" 个应用"
-                       : ui.key.empty() ? L"版本 9.8.0"
+                       : ui.key.empty() ? L"版本 10.0.0"
 
                        : cat.apps.at(ui.key).packaged ? L"打包应用"
                                                       : library::category(title);
@@ -446,7 +446,8 @@ void context(int idx, bool tray = false) {
             rows.emplace_back(61, L"设置搜索别名…", 0xe70f, 1);
             rows.emplace_back(64, L"加入工作流…", 0xe8a9, 1);
             rows.emplace_back(63, L"快捷指令…", 0xe756, 1);
-            rows.emplace_back(62, L"隐藏应用", 0xe890, 1);
+            rows.emplace_back(62, marks.contains(ui.key) && marks.size()>1 ?
+                L"隐藏这 " + to_wstring(marks.size()) + L" 个应用" : L"隐藏应用", 0xe890, 1);
             rows.emplace_back(76, L"编辑图标", 0xe790, 1);
             rows.emplace_back(17, L"选择本地图标…", 0xeb9f, 1);
             error_code ec;
@@ -461,6 +462,7 @@ void context(int idx, bool tray = false) {
     } else if (tray) {
         rows.emplace_back(1, L"显示启动台", 0xe80f, 0, hotkey ? combination(0) : L"");
         rows.emplace_back(8, L"启动台设置", 0xe713);
+        if (deskOpt.enabled) rows.emplace_back(78,desk.paused?L"返回岚桌面":L"显示 Windows 桌面",0xe7f4);
         rows.emplace_back(5, L"退出启动台", 0xe7e8, 1);
     } else {
         rows.emplace_back(2, L"新建文件夹", 0xe8f4);
@@ -622,8 +624,10 @@ void runCommand(int id) {
             ui.name = index.aliases.contains(k) ? index.aliases[k] : L"";
             ui.selectAll = true;
         }
-        if (id == 62)
-            conceal(k, true);
+        if (id == 62) {
+            if (marks.contains(k)) concealMany(marks);
+            else concealMany({k});
+        }
         return;
     }
     if (id == 90) {
@@ -709,6 +713,11 @@ void runCommand(int id) {
     }
     if (id == 7) {
         expandTargets(ui.keyboard);
+        return;
+    }
+    if (id==78 && ui.trayOnly) {
+        closeChrome();
+        deskPause();
         return;
     }
     if (id == 1 || id == 8) {

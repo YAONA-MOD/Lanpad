@@ -338,7 +338,7 @@ struct Pad {
         dockDragging = false;
         rebuildDock();
         needsLayer = true;
-        marks.clear();
+        clearBatch();
         edge = 0;
         dragLift.set(0);
         handSpeed = {};
@@ -400,7 +400,7 @@ struct Pad {
 
         shifts.clear();
         cursorY.set(0);
-        marks.clear();
+        clearBatch();
         results = matches();
         if (results.empty() && !filePending && sideOpen.to) animate(sideOpen, 0, .28f, 4);
         if(tabGlass.to!=resultGroup)animate(tabGlass,float(resultGroup),.36f,4);
@@ -441,6 +441,7 @@ struct Pad {
         selected = -1;
     }
     void openFolder(wstring key, P p) {
+        clearBatch();
         dismissPeek();
         gesture = false;
         if (opened != key) {
@@ -458,6 +459,7 @@ struct Pad {
         animate(folder, 1, FolderTime, 3);
     }
     void closeFolder() {
+        clearBatch();
         clearHover();
         selected = -1;
         gesture = false;
@@ -465,11 +467,14 @@ struct Pad {
     }
 #include "preload.inl"
 #include "organize.inl"
+#include "batch.inl"
+#include "desktop.inl"
     void save(bool remember = true) {
+        deskChanged();
         if (remember)
             checkpoint();
         committed = {cat.root, cat.groups};
-        marks.clear();
+        clearBatch();
         r.blurReady = false;
         if (!test && !cat.save(layoutFile()))
             notice(L"布局无法保存，请检查目录权限");
@@ -580,7 +585,7 @@ struct Pad {
         if (opt[Roundness] == 24 && tilted && iconMode != 3 && r.liquid.sheen.art)
             dc->DrawBitmap(r.liquid.sheen.art.Get(), &box, clamp1(alpha * (h + lift)),
                            D2D1_INTERPOLATION_MODE_LINEAR, nullptr, proj);
-        drawStatus(k, size * .406f, iy - size * .406f, size, alpha);
+        drawStatus(k, -size * .406f, iy - size * .406f, size, alpha);
         if(newKeys.contains(k)&&!arranging){
             r.circle(-size*.42f,iy+size*.42f,6,alpha*.94f,0,0x0e3057);
             r.circle(-size*.42f,iy+size*.42f,4.6f,alpha,0,0x43b5ff);
@@ -614,7 +619,7 @@ struct Pad {
             KillTimer(win, 72);
         animate(jiggle, on ? 1.f : 0.f, .25f, 4);
         if (!on)
-            marks.clear();
+            clearBatch();
     }
     void holdItem() {
         if (captured && !swiping && !moving && down >= 0 && !dragKey.empty() && !searching() &&
@@ -1036,7 +1041,12 @@ struct Pad {
             paintChrome();
         } else
             drawScene();
-        if (arranging && !ui.active() && !opened.empty()) {
+        if (boxing && !ui.active()) {
+            auto b = selectionRect();
+            r.roundBox(b,4,0x60aaff,.18f);
+            r.roundBox(b,4,0x99d2ff,.9f,1.4f);
+        }
+        if (!batchBar() && arranging && !ui.active() && !opened.empty()) {
             auto b = doneBox();
             r.roundBox(b, 21, 0x10223e, .96f);
             r.roundBox(b, 21, 0xc6eaff, .36f, .9f);
@@ -1188,7 +1198,7 @@ struct Pad {
                 return;
             }
         }
-        if (arranging && vk == VK_ESCAPE) {
+        if (arranging && !ui.active() && vk == VK_ESCAPE) {
             cancelPointer();
             arrange(false);
             return;
@@ -1199,6 +1209,11 @@ struct Pad {
         }
         if(galleryOn()&&keyboardFile&&(vk==VK_LEFT||vk==VK_RIGHT)&&GetKeyState(VK_SHIFT)>=0&&GetKeyState(VK_CONTROL)>=0){
             auto i=clamp(selected+(vk==VK_LEFT?-1:1),0,max(0,int(results.size())-1));if(i/8!=currentSpot())gotoPage(i/8);selected=i;over=-1;return;
+        }
+        if (!captured && !quick && !searching() && GetKeyState(VK_CONTROL)<0 && vk=='A' &&
+            (arranging || !marks.empty() || inFolder())) {
+            selectAllTiles();
+            return;
         }
         if(editSearch(vk,GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0))return;
         if (vk == VK_TAB && searching() && !query.empty() && !inFolder()) {
@@ -1228,8 +1243,8 @@ struct Pad {
                 undo();
                 return;
             }
-            if (vk == 'G' && marks.size() > 1) {
-                collect(Keys(marks.begin(), marks.end()), L"新建文件夹");
+            if (vk == 'G' && marks.size() > 1 && !inFolder()) {
+                groupBatch();
                 return;
             }
         }
@@ -1238,7 +1253,7 @@ struct Pad {
             return;
         }
         if (vk == VK_ESCAPE && !marks.empty()) {
-            marks.clear();
+            clearBatch();
             return;
         }
         if (vk == VK_OEM_COMMA && GetKeyState(VK_CONTROL) < 0) {
@@ -1420,6 +1435,7 @@ struct Pad {
             return;
         }
         dismissPeek();
+        if (!captured && batchBar(&p)) return;
         if (arranging && !ui.active() && inside(opened.empty() ? searchBox() : doneBox(), p)) {
             arrange(false);
             return;
@@ -1492,20 +1508,17 @@ struct Pad {
         }
         catchPage = pager(sub).active(t) && abs(pager(sub).value(t) - current(sub)) > .075f;
         down = catchPage ? -1 : hit(p);
-        if (!sub && down >= 0 && !searching() && GetKeyState(VK_CONTROL) < 0) {
-            auto k = results[down];
-            if (!cat.groups.contains(k) && !marks.erase(k))
-                marks.insert(k);
-            if (!marks.empty())
-                notice(L"已选 " + to_wstring(marks.size()) + L" 项 · Ctrl + G 新建文件夹");
+        bool ctrl = GetKeyState(VK_CONTROL)<0, shift = GetKeyState(VK_SHIFT)<0;
+        if (!quick && down >= 0 && !searching() && (ctrl || shift)) {
+            selectTile(down,shift,ctrl);
             down = -1;
             return;
         }
-        if (!marks.empty() && (down < 0 || !marks.contains(list(sub)[down]))) {
-            marks.clear();
-            if (down < 0)
-                return;
-        }
+        if (!arranging && !marks.empty() && down >= 0 && !marks.contains(list(sub)[down]))
+            clearBatch();
+        beforeBox.clear();
+        if (down < 0 && ctrl)
+            beforeBox = marks;
         anchor = p;
         pressedAt = p;
         dragStamp = t;
@@ -1596,6 +1609,13 @@ struct Pad {
         auto g = grid(sub);
         float dx = p.x - anchor.x, dy = p.y - anchor.y;
         if (captured) {
+            if (down < 0 && !finger && !quick && !searching() && !catchPage &&
+                !swiping && (arranging || GetKeyState(VK_CONTROL)<0 || boxing || abs(dy)>.6f*abs(dx)) &&
+                (boxing || hypotf(dx,dy)>opt[Threshold])) {
+                boxing = true;
+                boxTiles();
+                return;
+            }
             if(!sub&&searching()&&fileAt(down)&&!finger&&hypotf(dx,dy)>max(7.f,float(opt[Threshold]))){
                 dragFiles66(down);return;
             }
@@ -1672,6 +1692,8 @@ struct Pad {
         }
     }
     void cancelPointer(bool returnHome = true) {
+        boxing = false;
+        beforeBox.clear();
         mediaDrag=false;
         selectingText=false;
         if (win)
@@ -1712,6 +1734,7 @@ struct Pad {
             ReleaseCapture();
     }
     void pointerUp(P p) {
+        if (boxing) { mouse=p; boxTiles(); cancelPointer(); return; }
         if(scaleDrag){scaleDrag=false;ReleaseCapture();saveSearchView();return;}
         if(actionOpen.to){
             auto j=exchange(fileMenuDown,-1);
@@ -1856,6 +1879,12 @@ struct Pad {
         if (arranging) {
             if (start < 0)
                 arrange(false);
+            else if (start == h)
+                selectTile(h,false,true);
+            return;
+        }
+        if (!marks.empty() && start < 0 && h < 0) {
+            clearBatch();
             return;
         }
         if(start>=0&&h==start&&!sub&&galleryOn()&&fileAt(h)){
@@ -2120,6 +2149,7 @@ struct Pad {
         static UINT restart = RegisterWindowMessageW(L"TaskbarCreated");
         if (msg == restart) {
             tray(true);
+            if (desk.hwnd) SetTimer(win,171,380,nullptr);
             return 0;
         }
         auto point = [&]() {
@@ -2127,6 +2157,18 @@ struct Pad {
                      GET_Y_LPARAM(l) / (r.unit*(quick?searchScale:1.f)) + ui.offset.y + quickOffset.y};
         };
         switch (msg) {
+        case DeskReset:
+            if (desk.hwnd) {
+                auto stamp = GetTickCount64();
+                if (w && desk.lastFailure && stamp - desk.lastFailure < 10000) {
+                    desk.paused = true;
+                    desktopClose();
+                } else {
+                    desk.lastFailure = stamp;
+                    desktopStart();
+                }
+            }
+            return 0;
         case notch::SearchRequest:
             if (island && islandOn90 && !menu && !visible)
                 show(true);
@@ -2173,6 +2215,7 @@ struct Pad {
             cardAction();
             return 0;
         case WM_DESTROY:
+            desktopClose();
             island.reset();
             RemoveClipboardFormatListener(win);
             releaseCard.close();
@@ -2233,6 +2276,7 @@ struct Pad {
                 hide();
             return 0;
         case WM_SETTINGCHANGE:
+            if (desk.hwnd && (w==SPI_SETDESKWALLPAPER || w==SPI_SETWORKAREA)) SetTimer(win,171,320,nullptr);
             resetBlink = true;
             systemLight();
             needsLayer = true;
@@ -2252,6 +2296,7 @@ struct Pad {
                 PostMessageW(win, WM_DISPLAYCHANGE, 0, 0);
             return 0;
         case WM_DISPLAYCHANGE:
+            if (desk.hwnd) SetTimer(win,171,320,nullptr);
             leaveBar();
             activeScreen = nullptr;
             detectScreens();
@@ -2335,6 +2380,7 @@ struct Pad {
             return 0;
         case WM_CLIPBOARDUPDATE: captureClip90(); return 0;
         case WM_TIMER:
+            if (w==171) {KillTimer(win,171);if(desk.hwnd)desktopStart();return 0;}
             if (w == 104) {
                 KillTimer(win, 104);
                 timer90 = 0;
@@ -3185,10 +3231,13 @@ int verify() {
     return 0;
 }
 #include "verify_island_ui.inl"
+#include "verify_desktop.inl"
 int run(HINSTANCE instance, wstring args) {
     wchar_t path[32768];
     GetModuleFileNameW(nullptr, path, 32768);
     home = fs::path(path).parent_path();
+    if (args==L"--verify-desktop" || args==L"--verify-desktop-cpu" || args==L"--verify-desktop-window")
+        return verifyDesktop(args.ends_with(L"-cpu"),args.ends_with(L"-window"));
     if (args == L"--verify-island-ui")
         return verifyIslandUI();
     if(args.starts_with(L"--read-plugin90 \"")&&args.ends_with(L'"')&&args.size()>18)
@@ -3604,14 +3653,16 @@ int run(HINSTANCE instance, wstring args) {
         return 0;
     }
     pad.lowMemory77 = CreateMemoryResourceNotification(LowMemoryResourceNotification);
+    pad.deskOpt.load();
     pad.desktopCard.load();
+    if(pad.deskOpt.enabled)pad.desktopStart();
     pad.startFiles();
     pad.updatePrefs.load();
     pad.updateToggle.set(float(pad.updatePrefs.enabled));
     pad.scanAsync(false);
     pad.idleSoon();
     SetTimer(win, 60, 180000, nullptr);
-    if (args != L"--tray")
+    if (args != L"--tray" && !pad.desk.hwnd)
         pad.show();
     else if (!pad.opt[Pad::Energy])
         pad.warm();
@@ -3633,6 +3684,7 @@ int run(HINSTANCE instance, wstring args) {
         }
         pad.t = now();
         if (pad.visible && !pad.opening.to && !pad.opening.active(pad.t)) {
+            pad.deskChanged();
             ShowWindow(win, SW_HIDE);
             pad.visible = false;
             if(pad.files60)pad.files60->foreground=false;
@@ -3681,6 +3733,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmd, int) {
     }
     if (pad.lowMemory77)
         CloseHandle(pad.lowMemory77);
+    pad.desktopClose();
     pad.iconPreview.Reset();
     pad.r = Renderer{};
     if(SUCCEEDED(ole66))OleUninitialize();

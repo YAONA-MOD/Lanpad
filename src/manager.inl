@@ -147,25 +147,26 @@ void managerAction(int id) {
         notice(L"请先选择应用");
         return;
     }
-    if (id == 631 || id == 632) {
+    if (id == 631) {
+        if (concealMany(librarySelection))
+            librarySelection.clear();
+        return;
+    }
+    if (id == 632) {
         auto next = sources;
         auto prior = hidden;
         for (auto &key : librarySelection)
             if (cat.apps.contains(key)) {
-                if (id == 631)
-                    hidden.insert(key);
-                else {
-                    hidden.erase(key);
-                    if (filtered.contains(key))
-                        next.shown.insert(key);
-                }
+                hidden.erase(key);
+                if (filtered.contains(key))
+                    next.shown.insert(key);
             }
         if (!changeSources(move(next))) {
             hidden = move(prior);
             return;
         }
         saveShared();
-        notice((id == 631 ? wstring(L"已隐藏 ") : wstring(L"已显示 ")) + to_wstring(librarySelection.size()) +
+        notice(wstring(L"已显示 ") + to_wstring(librarySelection.size()) +
                L" 个应用");
     } else if (id == 633) {
         for (auto &key : librarySelection)

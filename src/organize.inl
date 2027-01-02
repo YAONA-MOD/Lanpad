@@ -12,6 +12,7 @@ void buildViews() {
         folderView.emplace(k, visibleKeys(g.items, omitted));
 }
 void refreshVisible() {
+    deskChanged();
     buildViews();
     results = matches();
     clearHover();
@@ -43,6 +44,7 @@ vector<pair<wstring, bool>> localFiles;
 struct Layout {
     Keys root;
     map<wstring, AppFolder> groups;
+    Keys concealed; // Visibility-only undo never rewrites an order file.
 };
 Layout committed;
 vector<Layout> history;
@@ -160,6 +162,20 @@ void undo() {
     }
     auto prev = move(history.back());
     history.pop_back();
+    if (!prev.concealed.empty()) {
+        auto old = hidden;
+        for (auto &k : prev.concealed)
+            hidden.erase(k);
+        if (!saveShared()) {
+            hidden = move(old);
+            history.push_back(move(prev));
+            return;
+        }
+        applyFilters();
+        refreshVisible();
+        notice(L"已撤销隐藏");
+        return;
+    }
     set<wstring> seen(prev.root.begin(), prev.root.end());
     for (auto &[k, g] : prev.groups)
         seen.insert(g.items.begin(), g.items.end());
@@ -214,6 +230,10 @@ void edgeCheck(P p) {
     }
 }
 void drawStatus(const wstring &key, float x, float y, float, float a) {
+    if (arranging && cat.apps.contains(key) && !marks.contains(key)) {
+        r.circle(x, y, 10, .45f * a, 0, 0x122139);
+        r.circle(x, y, 10, .9f * a, 1.4f);
+    }
     if (marks.contains(key)) {
         r.circle(x, y, 10, a, 0, 0x228bff);
         r.circle(x, y, 10, a, 1.4f);

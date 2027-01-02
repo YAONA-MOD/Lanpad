@@ -30,6 +30,14 @@ def size(row):
 
 
 def details(v):
+    if "desktop_gpu" in runs.get(v, {}):
+        gpu = metric(v, "frame_p95_ms", "desktop_gpu")
+        cpu = metric(v, "frame_p95_ms", "desktop_cpu")
+        saved = metric(v, "saved_p95_ms", "desktop_gpu")
+        idle = runs[v]["idle_3s_frames"]
+        return (f"1920 × 1080 桌面网格，三轮帧耗时 P95 的中位数为 GPU {gpu:.2f} ms、软件渲染 {cpu:.2f} ms，"
+                f"含像素读回。批量隐藏 151 个应用再撤销，含两次配置保存，P95 为 {saved:.2f} ms。"
+                f"桌面窗口静置 3 秒新增 {idle} 帧。")
     if "split_gpu" in runs.get(v, {}):
         gpu = metric(v, "p95_ms", "split_gpu")
         cpu = metric(v, "p95_ms", "split_cpu")
@@ -154,6 +162,7 @@ def changelog():
     for paragraph in methods:
         yield paragraph+"\n"
     yield "在对应版本源码目录编译后，运行 `scripts\\test-finder.ps1 -Count 5000000` 和 `Lanpad\\Lanpad.exe --profile-gpu`。查询为 `PhotoArchive123`、`xnhb`、`新年`、`@视频`、`notfound`、`ext:jpg size:>600KB`。GPU 报告保存在 `checks/profile.txt`。绘制包含 Present 等待。横线表示该版没有对应的测试项目。\n"
+    yield "10.0.0 使用 155 个示例应用，分别用 --verify-desktop 和 --verify-desktop-cpu 测试 1920 × 1080 桌面网格。每轮预热 12 帧后绘制并读回 90 帧。另测 20 次隐藏再撤销，包含两次配置保存，不含绘制。各测三轮，取各轮 P95 的中位数。--verify-desktop-window 使用实际 Windows 工作区与独立文件夹检查层级、空闲绘制和文件变化。\n"
     yield "9.7.0 和 9.8.0 的灵动岛单独测试。运行 `build.cmd --verify-island` 后，执行 `build\\test92.exe --benchmark-split` 和 `build\\test92.exe --benchmark-split --cpu`。每轮预热 20 帧，分裂与融合各测 120 帧，画布为 988 × 540，包含像素读回。此项与上表的整窗绘制口径不同。\n"
     yield "[分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)\n"
     for r in releases:

@@ -450,45 +450,62 @@ struct Renderer {
                 return;
             }
         }
-        if (style != 2 && !ec && photo.path == path && photo.stamp == stamp && !photo.rgba.empty())
+        // The launcher tolerates a soft preview. The clear desktop gets its own
+        // bounded decode and never replaces the shared 960px launcher cache.
+        bool crisp = style == 4;
+        if (!crisp && style != 2 && !ec && photo.path == path && photo.stamp == stamp && !photo.rgba.empty())
             img = bitmap(960, photo.h, photo.rgba.data());
-        else if (style != 2 && SUCCEEDED(wic->CreateDecoderFromFilename(
-                                   path, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec))) {
+        else if (style != 2 && SUCCEEDED(wic->CreateDecoderFromFilename(path, nullptr, GENERIC_READ,
+                                                                        WICDecodeMetadataCacheOnLoad, &dec))) {
             ComPtr<IWICBitmapFrameDecode> frame;
             ComPtr<IWICBitmapScaler> scaler;
             ComPtr<IWICFormatConverter> conv;
             UINT w = 0, h = 0;
-            if (SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h &&
-                SUCCEEDED(wic->CreateBitmapScaler(&scaler)) &&
-                SUCCEEDED(scaler->Initialize(frame.Get(), 960, UINT(clamp(960ull * h / w, 1ull, 2560ull)),
-                                             WICBitmapInterpolationModeFant)) &&
-                SUCCEEDED(wic->CreateFormatConverter(&conv)) &&
-                SUCCEEDED(conv->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA,
-                                           WICBitmapDitherTypeNone, nullptr, 0,
-                                           WICBitmapPaletteTypeCustom))) {
-                UINT sw = 0, sh = 0;
-                if (SUCCEEDED(conv->GetSize(&sw, &sh)) && sw == 960 && sh > 0 && sh <= 2560) {
-                    vector<UINT32> px(sw * sh);
-                    if (SUCCEEDED(conv->CopyPixels(nullptr, sw * 4, sw * sh * 4, (BYTE *)px.data()))) {
-                        img = bitmap(sw, sh, px.data());
-                        photo = {path, stamp, sh, move(px)};
+            if (SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
+                double ratio = min({1.0, 3840.0 / max(w, h), max(double(width) / w, double(height) / h)});
+                UINT decodeWidth = crisp ? max(1u, UINT(w * ratio)) : 960;
+                UINT dh = crisp ? max(1u, UINT(h * ratio)) : UINT(clamp(960ull * h / w, 1ull, 2560ull));
+                if (SUCCEEDED(wic->CreateBitmapScaler(&scaler)) &&
+                    SUCCEEDED(
+                        scaler->Initialize(frame.Get(), decodeWidth, dh, WICBitmapInterpolationModeFant)) &&
+                    SUCCEEDED(wic->CreateFormatConverter(&conv)) &&
+                    SUCCEEDED(conv->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA,
+                                               WICBitmapDitherTypeNone, nullptr, 0,
+                                               WICBitmapPaletteTypeCustom))) {
+                    UINT sw = 0, sh = 0;
+                    if (SUCCEEDED(conv->GetSize(&sw, &sh)) && sw == decodeWidth && sh == dh) {
+                        vector<UINT32> px(sw * sh);
+                        if (SUCCEEDED(conv->CopyPixels(nullptr, sw * 4, sw * sh * 4, (BYTE *)px.data()))) {
+                            img = bitmap(sw, sh, px.data());
+                            if (!crisp)
+                                photo = {path, stamp, sh, move(px)};
+                        }
                     }
                 }
             }
         }
         UINT ww = UINT(W * .6f), hh = UINT(H * .6f);
+        if (crisp && img) {
+            float scale = min(1.f, 3840.f / max(width, height));
+            ww = max(1u, UINT(width * scale));
+            hh = max(1u, UINT(height * scale));
+        }
         wall = target(ww, hh);
         dc->SetTarget(wall.Get());
         dc->BeginDraw();
         dc->SetTransform(Mat::Identity());
         dc->Clear(ColorF(0x4268BE));
-        if (img) {
+        if (crisp && img) {
+            auto sz = img->GetSize();
+            float scale = max(ww / sz.width, hh / sz.height);
+            dc->DrawBitmap(img.Get(), centered(ww * .5f, hh * .5f, sz.width * scale, sz.height * scale));
+        } else if (img) {
             auto sz = img->GetSize();
             float scale = max(ww / sz.width, hh / sz.height);
             ComPtr<ID2D1Effect> blur;
             check(dc->CreateEffect(CLSID_D2D1GaussianBlur, &blur));
             blur->SetInput(0, img.Get());
-            blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, 16.f);
+            blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, style == 5 ? 5.f : 16.f);
             blur->SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_BORDER_MODE_HARD);
             dc->SetTransform(Mat::Scale(scale, scale) *
                              Mat::Translation((ww - scale * sz.width) / 2, (hh - scale * sz.height) / 2));
@@ -496,10 +513,11 @@ struct Renderer {
             dc->SetTransform(Mat::Identity());
         }
         Box r = {0, 0, float(ww), float(hh)};
-        if (!silkCache)
-            silkCache = silk(ww, hh);
-        auto tint = silkCache;
-        dc->DrawBitmap(tint.Get(), r, img ? .36f : 1.f);
+        if (!crisp || !img) {
+            if (!silkCache)
+                silkCache = silk(ww, hh);
+            dc->DrawBitmap(silkCache.Get(), r, img ? (style >= 4 ? .08f : .36f) : 1.f);
+        }
         if (img)
             gradient(r, 0, 0x132453, 0x101734, .16f, .38f);
         if (style == 1 || style == 3)

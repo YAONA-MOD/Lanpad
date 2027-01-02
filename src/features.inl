@@ -130,9 +130,9 @@ bool validBinding(UINT mods, UINT key) {
     return (mods & (MOD_CONTROL | MOD_ALT)) && !(mods & ~(MOD_CONTROL | MOD_ALT | MOD_SHIFT)) &&
            ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9'));
 }
-void saveShared() {
+bool saveShared() {
     if (test)
-        return;
+        return true;
     wstring body;
     for (auto &k : pins)
         body += L"P\t" + k + L"\n";
@@ -147,8 +147,10 @@ void saveShared() {
     for (int i = 0; i < 3; i++)
         body += L"K\t" + to_wstring(i) + L"\t" + to_wstring(bindings[i].mods) + L"\t" +
                 to_wstring(bindings[i].key) + L"\n";
-    if (!atomicWrite(dataDir / L"personal.tsv", body))
-        notice(L"个人设置保存失败");
+    if (atomicWrite(dataDir / L"personal.tsv", body))
+        return true;
+    notice(L"个人设置保存失败");
+    return false;
 }
 void loadShared() {
     sources.load();

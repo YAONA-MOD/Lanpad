@@ -36,9 +36,19 @@
 
 在对应版本源码目录编译后，运行 `scripts\test-finder.ps1 -Count 5000000` 和 `Lanpad\Lanpad.exe --profile-gpu`。查询为 `PhotoArchive123`、`xnhb`、`新年`、`@视频`、`notfound`、`ext:jpg size:>600KB`。GPU 报告保存在 `checks/profile.txt`。绘制包含 Present 等待。横线表示该版没有对应的测试项目。
 
+10.0.0 使用 155 个示例应用，分别用 --verify-desktop 和 --verify-desktop-cpu 测试 1920 × 1080 桌面网格。每轮预热 12 帧后绘制并读回 90 帧。另测 20 次隐藏再撤销，包含两次配置保存，不含绘制。各测三轮，取各轮 P95 的中位数。--verify-desktop-window 使用实际 Windows 工作区与独立文件夹检查层级、空闲绘制和文件变化。
+
 9.7.0 和 9.8.0 的灵动岛单独测试。运行 `build.cmd --verify-island` 后，执行 `build\test92.exe --benchmark-split` 和 `build\test92.exe --benchmark-split --cpu`。每轮预热 20 帧，分裂与融合各测 120 帧，画布为 988 × 540，包含像素读回。此项与上表的整窗绘制口径不同。
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
+
+## [10.0.0 · 桌面模式与批量隐藏](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.0.0)
+
+2027-01-02 · Windows x64 · 3.94 MiB
+
+在启动台和文件夹里框选或跨页多选，一次隐藏多个应用，Ctrl + Z 可撤销。新增默认关闭的桌面模式，可与启动台同步排列或保留独立布局，右键可仅在桌面隐藏。桌面文件跟随目录变化，双击空白处可暂时隐藏图标，托盘可随时切回 Windows 桌面。
+
+**实测** 1920 × 1080 桌面网格，三轮帧耗时 P95 的中位数为 GPU 2.54 ms、软件渲染 5.73 ms，含像素读回。批量隐藏 151 个应用再撤销，含两次配置保存，P95 为 2.73 ms。桌面窗口静置 3 秒新增 0 帧。
 
 ## [9.8.0 · 灵动岛 · 微信提醒与多任务](https://github.com/YAONA-MOD/Lanpad/releases/tag/v9.8.0)
 

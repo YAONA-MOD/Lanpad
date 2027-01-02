@@ -58,8 +58,20 @@ bool atomicWrite(fs::path path, const wstring &body) {
     ofstream f(tmp, ios::trunc);
     f << utf8(body);
     f.close();
-    return f.good() &&
-           MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!f.good())
+        return false;
+    // A directory watcher or virus scanner may briefly hold the last revision.
+    // Retry only sharing errors. Keep the old file intact on permanent failure.
+    for (DWORD delay : {0u, 2u, 5u, 10u, 20u}) {
+        if (delay)
+            Sleep(delay);
+        if (MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return true;
+        auto err = GetLastError();
+        if (err != ERROR_SHARING_VIOLATION && err != ERROR_LOCK_VIOLATION && err != ERROR_ACCESS_DENIED)
+            break;
+    }
+    return false;
 }
 wstring unescape(const wstring &s) {
     wstring t;

@@ -74,7 +74,7 @@ void paintSettings() {
     if(zone(800,centered(113,623,180,43)) && hub<30) r.roundBox(centered(113,623,180,43),14,0xffffff,a*.11f);
     r.symbol(0xe945,48,623,18,a);
     r.caption(L"效率中心",74,623+downAmount(800),121,17,a,600,0xffffff,-1);
-    r.caption(L"Lanpad   9.8.0", 112, 655, 165, 12, a * .53f, 450);
+    r.caption(L"Lanpad   10.0.0", 112, 655, 165, 12, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
@@ -83,7 +83,7 @@ void paintSettings() {
         L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",       L"主题与桌面",
         L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",   L"创意工作流",
         L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录", L"应用资料库",
-        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源", L"效率中心",L"智能工作区",L"文件中转站",L"灵动岛与剪贴板",L"外观与社区",L"本地扩展",L"窗口管理",L"上岛内容"};
+        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源", L"效率中心",L"智能工作区",L"文件中转站",L"灵动岛与剪贴板",L"外观与社区",L"本地扩展",L"窗口管理",L"上岛内容",L"桌面模式"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -288,12 +288,38 @@ void paintSettings() {
         group(216, 190);
         for (int j = 0; j < 3; j++)
             parameter(Rows + j, 250 + 60.f * j);
-        group(431, 62);
-        parameter(Dock, 462);
-        group(509, 62);
-        row(255, 540, L"动态 Dock", L"位置与放大");
+        group(418, 156);
+        parameter(Dock, 444);
+        row(255, 495, L"动态 Dock", L"位置与放大");
+        row(750, 546, L"桌面模式", deskOpt.enabled ? L"已开启" : L"关闭");
         button(2, 373, 613, 256, L"新建文件夹");
         button(641, 645, 613, 256, L"桌面小组件");
+    } else if (hub == 38) {
+        auto toggleDesk=[&](int id,float y,wstring text,bool on) {
+            bool hot=zone(id,centered(509,y,516,44));
+            r.caption(text,265,y,380,17,a,490,0xffffff,-1);
+            toggleGlass(y,on?1.f:0.f,hot);
+        };
+        group(100,98);
+        toggleDesk(753,125,L"启用桌面模式",deskOpt.enabled);
+        toggleDesk(751,173,L"随 Windows 启动岚",starts);
+        group(210,190);
+        row(754,234,L"图标排列",deskOpt.independent?L"独立布局":L"与启动台同步");
+        row(755,281,L"显示位置",deskMonitorLabel());
+        const wchar_t *ways[]={L"桌面文件夹",L"混合显示",L"仅应用"};
+        row(760,328,L"桌面文件",ways[deskOpt.files]);
+        row(756,375,L"打开方式",deskOpt.single?L"单击":L"双击");
+        group(412,142);
+        toggleDesk(757,436,L"双击空白处隐藏或显示图标",deskOpt.doubleBlank);
+        toggleDesk(758,483,L"显示搜索框",deskOpt.search);
+        toggleDesk(759,530,L"显示分页指示器",deskOpt.dots);
+        const wchar_t *sizes[]={L"小",L"标准",L"大"}, *blurs[]={L"清晰",L"轻柔",L"朦胧"};
+        button(761,325,586,158,wstring(L"图标 · ")+sizes[deskOpt.size]);
+        button(762,509,586,180,wstring(L"壁纸 · ")+blurs[deskOpt.blur]);
+        button(763,693,586,158,L"恢复隐藏 ("+to_wstring(deskOpt.omitted.size())+L")");
+        if (deskOpt.enabled)
+            button(752,509,637,526,desk.paused?L"返回岚桌面":L"临时显示 Windows 桌面 · 从托盘返回",true);
+        else caption(L"默认关闭。只在选定屏幕显示，不会移动或删除桌面文件。",638);
     } else if (hub == 26) {
         caption(L"在桌面显示一张可拖动的卡片。关闭全部项目即可隐藏。", 119);
         group(144, 232);
@@ -708,6 +734,7 @@ void scrub(P p) {
     setOption(i, m.low + m.step * int(round(steps * clamp1((p.x - ui.frame.left - 426) / 164))), false);
 }
 void hubAction(int id) {
+    if (id>=750 && id<=763) {deskOption(id);return;}
     if(id>=800){action90(id);return;}
     if (id == 739) {
         setHub(29);
@@ -767,6 +794,7 @@ void hubAction(int id) {
         }
         if (!test) {
             desktopCard.show();
+            if (desk.hwnd) deskPlace();
             desktopCard.save();
         }
         return;
@@ -992,7 +1020,7 @@ void hubAction(int id) {
         notice(L"已恢复初始外观、布局参数和交互偏好");
         break;
     case 226:
-        setHub(hub==37?33:hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
+        setHub(hub==38?3:hub==37?33:hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
         break;
     case 221:
         setHub(10);
