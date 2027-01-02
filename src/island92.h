@@ -12,6 +12,7 @@
 #include "island_notifications.h"
 #include "airpods_control.h"
 #include "shelf_preview.h"
+#include "wake_gestures.h"
 namespace notch {
 
 struct Shape {
@@ -332,6 +333,7 @@ struct Island : enable_shared_from_this<Island> {
 #include "island_lyrics.inl"
 #include "activities96.inl"
 #include "island_shelf.inl"
+#include "island_pull.inl"
     void expand(bool on, double at) {
         enterAt = leaveAt = 0;
         if (!on) {
@@ -382,6 +384,9 @@ struct Island : enable_shared_from_this<Island> {
         w = lerp(w, Layout::width, x);
         float tray = clamp1(footer(at)) * smooth((t - .82f) / .18f);
         h = min(lerp(h, body, y), canvasH - 1.f - Layout::extra * tray);
+        float pull=clamp(pullStretch.value(at),0.f,1.15f)*(1-smooth(clamp1(t)))*(1-m)*(1-task)*(1-alerted)*(1-files);
+        w+=128*min(pull,1.f);
+        h+=min(96.f, wakeOptions.distance()+12)*pull;
         float radius = min({h * .5f, w * .5f, lerp(Layout::compactHeight * .5f, Layout::corner, clamp1(t))});
         return {cx, w * .5f, h + Layout::extra * tray, radius, clamp1(t), 0, 0, tray};
     }
@@ -619,6 +624,7 @@ struct Island : enable_shared_from_this<Island> {
             leaveAt = at + .25;
     }
     void cancel(double at) {
+        if(pullTracking)stopPull(at);
         down = Outside;
         if (window && GetCapture() == window)
             ReleaseCapture();
@@ -706,7 +712,7 @@ struct Island : enable_shared_from_this<Island> {
                (flow.to && !shelfOpen && !airView.to && !calendar() && !taskTab && track.playing && at - lastDraw > .05);
     }
     static auto motions(auto &self) {
-        return array{&self.noTime,       &self.headerTools,    &self.flow,
+        return array{&self.pullStretch, &self.noTime,       &self.headerTools,    &self.flow,
                      &self.reveal,       &self.media,          &self.hover,
                      &self.transition,   &self.press,          &self.play,
                      &self.emphasis,     &self.seekLift,       &self.lyricsOpen,

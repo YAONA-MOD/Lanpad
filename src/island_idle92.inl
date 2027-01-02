@@ -16,10 +16,14 @@ static LRESULT CALLBACK gripProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             MapWindowPoints(h, self->window, &p, 1);
             auto at = playing::clock();
             self->movePointer({p.x / self->scale, p.y / self->scale}, at);
-            if (msg == WM_LBUTTONDOWN)
+            if (msg == WM_LBUTTONDOWN && !self->beginPull({p.x/self->scale,p.y/self->scale},at))
                 self->requestSearch();
             return 0;
         }
+        case WM_MOUSEWHEEL:
+            if(!(w&(MK_CONTROL|MK_SHIFT)))
+                self->scrollPull(GET_WHEEL_DELTA_WPARAM(w),playing::clock());
+            return 0;
         case WM_RBUTTONUP:
             self->inspectBattery(playing::clock());
             return 0;
@@ -81,7 +85,7 @@ bool prepareGrip() {
     return gripReady;
 }
 bool resting(double at) const {
-    return !shelfPresence.to && !activityMotion.to && !alertMotion.to && !media.to && !insideIsland && !flow.to &&
+    return !pullTracking && !shelfPresence.to && !activityMotion.to && !alertMotion.to && !media.to && !insideIsland && !flow.to &&
            !dragging() && !animated(at);
 }
 void revealPlayer(double at) {

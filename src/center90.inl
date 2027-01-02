@@ -88,6 +88,7 @@ void add90(Keys &keys) {
             }
     }
     static const pair<int, const wchar_t *> actions[] = {
+        {940,L"触控板手势"},{940,L"触摸板"},{941,L"灵动岛下拉"},{942,L"屏幕触发角"},{942,L"热角"},
         {800, L"效率中心"},     {801, L"智能工作区"},     {802, L"文件中转站"},
         {803, L"灵动岛"},       {803, L"桌面岛"},         {803, L"音乐播放器"},
         {803, L"日历"},         {803, L"会议提醒"},       {803, L"待办"},
@@ -102,6 +103,8 @@ void add90(Keys &keys) {
         {807, L"AirPods 增强"},  {912, L"设备中心"},
         {808, L"桌面模式"},     {809, L"音乐与歌词"}};
     for (auto &[id, title] : actions) {
+        if (id == 941 && q == L"灵动岛")
+            continue;
         if (id == 807 && (q == L"微信" || q == L"蓝牙" || q == L"系统" || q == L"通知"))
             continue;
         if (id == 867 && query.front() == L'>')
@@ -119,6 +122,7 @@ void add90(Keys &keys) {
 }
 size_t devicePage = 0;
 void action90(int id) {
+    if(id>=940 && id<=975){wakeSetting(id);return;}
     if (id == 930) {
         setHub(41);
         return;

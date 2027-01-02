@@ -32,6 +32,8 @@ constexpr wchar_t ClassName[] = L"Lanpad.Native.Launcher.1";
 #include "nowplaying.h"
 #include "island92.h"
 #include "chrome.h"
+#include "touchpad_input.h"
+#include <numeric>
 struct Grid {
     int cols, rows;
     float pitch, dy, cy, size, span, dots;
@@ -1901,6 +1903,7 @@ struct Pad {
             back();
     }
 #include "editor.inl"
+#include "wake_actions.inl"
 #include "center90.inl"
 #include "panels.inl"
     void externalCommand(unsigned id, wstring key, const Keys &targets) {
@@ -2173,6 +2176,24 @@ struct Pad {
         case notices::PermissionResult:
             finishPermission(w, l);
             return 0;
+        case WM_INPUT:
+            if(touchpad.listening){
+                bool preview=ui.settings()&&hub==42;
+                auto action=touchpad.read(HRAWINPUT(l),t,wakeOptions,gestureGrid()||preview);
+                if(action!=wake::Action::Off){
+                    if(preview){wakePreview=action;wakeUntil=max(wakeUntil,t+.08);}
+                    else triggerWake(action);
+                }
+            }
+            return DefWindowProcW(win,msg,w,l);
+        case WM_INPUT_DEVICE_CHANGE:
+            touchpad.reset();
+            if(ui.settings() && hub==42){hasPad=wake::Touchpad::present();wakeUntil=max(wakeUntil,t+.1);}
+            return 0;
+        case wake::Request:
+            if(island&&islandOn90&&island->visible&&!visible&&(w==wake::Pull||w==wake::Wheel))
+                triggerWake(wakeOptions.values[w]);
+            return 0;
         case notch::SearchRequest:
             if (island && islandOn90 && !menu && !visible)
                 show(true);
@@ -2219,6 +2240,8 @@ struct Pad {
             cardAction();
             return 0;
         case WM_DESTROY:
+            if(cornerTimer)KillTimer(win,cornerId);
+            touchpad.enable(win,false);
             desktopClose();
             island.reset();
             RemoveClipboardFormatListener(win);
@@ -2299,7 +2322,12 @@ struct Pad {
             if (r.dc && !test)
                 PostMessageW(win, WM_DISPLAYCHANGE, 0, 0);
             return 0;
+        case WM_POWERBROADCAST:
+            resetEdges();
+            touchpad.reset();
+            return TRUE;
         case WM_DISPLAYCHANGE:
+            resetEdges();
             if (desk.hwnd) SetTimer(win,171,320,nullptr);
             leaveBar();
             activeScreen = nullptr;
@@ -2384,6 +2412,7 @@ struct Pad {
             return 0;
         case WM_CLIPBOARDUPDATE: captureClip90(); return 0;
         case WM_TIMER:
+            if (w==cornerId){checkCorner(t);return 0;}
             if (w==171) {KillTimer(win,171);if(desk.hwnd)desktopStart();return 0;}
             if (w == 104) {
                 KillTimer(win, 104);
@@ -2653,6 +2682,8 @@ struct Pad {
             }
             break;
         case WM_MOUSEWHEEL:
+            if (touchpad.listening && gestureGrid() && touchpad.recognition.scrollUntil>t && !(w&MK_CONTROL))
+                return 0;
             if (!peekKey.empty()) {
                 peekAction(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : 0);
                 return 0;
@@ -3236,6 +3267,7 @@ int verify() {
 }
 #include "verify_island_ui.inl"
 #include "verify_desktop.inl"
+#include "verify_corner_benchmark.inl"
 int run(HINSTANCE instance, wstring args) {
     wchar_t path[32768];
     GetModuleFileNameW(nullptr, path, 32768);
@@ -3244,6 +3276,7 @@ int run(HINSTANCE instance, wstring args) {
         return verifyDesktop(args.ends_with(L"-cpu"),args.ends_with(L"-window"));
     if (args == L"--verify-air" || args == L"--verify-air-download" || args == L"--air-source")
         return airsetup::run(args != L"--air-source", args == L"--air-source", args == L"--verify-air-download") ? 0 : 1;
+    if (args == L"--benchmark-corners")return verifyCornerCost();
     if (args == L"--verify-island-ui")
         return verifyIslandUI();
     if(args.starts_with(L"--read-plugin90 \"")&&args.ends_with(L'"')&&args.size()>18)
@@ -3396,7 +3429,7 @@ int run(HINSTANCE instance, wstring args) {
     if (!win)
         throw E_FAIL;
     if (!profileGPU) {
-        if(args != L"--smoke")pad.init90();
+        if(args != L"--smoke"){pad.loadWake();pad.init90();}
         pad.registerKeys();
         pad.tray(true);
     }

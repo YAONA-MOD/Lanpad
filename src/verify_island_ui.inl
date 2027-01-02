@@ -26,6 +26,7 @@ int verifyIslandUI() {
         u.r.png(dir / name);
     };
     u.openSettings();
+#include "verify_wake_settings.inl"
     u.hubAction(803);
     shot(L"island-settings.png");
     u.hubAction(809);

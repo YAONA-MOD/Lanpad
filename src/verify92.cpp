@@ -316,6 +316,7 @@ static int verify(bool film) {
         MSG request{};
         expect(!!PeekMessageW(&request, test.window, notch::SearchRequest, notch::SearchRequest, PM_REMOVE),
                "post global search request");
+#include "verify_wake.inl"
         test.owner = nullptr;
         test.createSurface();
         test.paint(0);
@@ -951,12 +952,15 @@ static int benchmarkSplit(bool cpu, bool music = false) {
     return bad || (!music && (!seams || !gaps)) || (cpu && !r.software);
 }
 #include "verify_shelf_benchmark.inl"
+#include "verify_pull_benchmark.inl"
 int main(int argc, char **argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     OleInitialize(nullptr);
     int result = 1;
     try {
-        if (argc > 1 && string(argv[1]) == "--benchmark-shelf")
+        if (argc > 1 && string(argv[1]) == "--benchmark-pull")
+            result = benchmarkPull(argc > 2 && string(argv[2]) == "--cpu");
+        else if (argc > 1 && string(argv[1]) == "--benchmark-shelf")
             result = benchmarkShelf(argc > 2 && string(argv[2]) == "--cpu");
         else if (argc > 1 && string(argv[1]) == "--benchmark-music")
             result = benchmarkSplit(argc > 2 && string(argv[2]) == "--cpu", true);

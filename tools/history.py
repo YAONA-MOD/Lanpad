@@ -30,6 +30,13 @@ def size(row):
 
 
 def details(v):
+    if "pull_gpu" in runs.get(v, {}):
+        gpu = metric(v,"p95_ms","pull_gpu")
+        cpu = metric(v,"p95_ms","pull_cpu")
+        corner = metric(v,"p95_us","corners")
+        return (f"下拉与回弹单帧耗时 P95 三轮中位数为 GPU {gpu:.2f} ms、软件渲染 {cpu:.2f} ms，"
+                f"含像素读回。启用四角时单次位置检查 P95 为 {corner:.2f} 微秒。"
+                "触控板使用模拟触点验证，未测实体触控板延迟。")
     if "shelf_gpu" in runs.get(v, {}):
         gpu = metric(v, "p95_ms", "shelf_gpu")
         cpu = metric(v, "p95_ms", "shelf_cpu")
@@ -142,9 +149,44 @@ def shelf_report(v):
     yield f'<p><a href="{REPO}/blob/v{v}/tools/benchmarks.json">原始数据 ↗</a>　<a href="{REPO}/blob/v{v}/src/verify_shelf_benchmark.inl">测试代码 ↗</a></p></details></article>'
 
 
+def wake_report(v):
+    for mode in ("pull_gpu", "pull_cpu"):
+        if any(r["failed"] or r["idle_draw_requests"] or r["frames"]!=240 for r in runs[v][mode]):
+            raise ValueError("Incomplete pull checks")
+    yield '<article class="shelf-result" aria-labelledby="pull-test">'
+    yield f'<div class="shelf-head"><h3 id="pull-test">灵动岛下拉与屏幕触发角</h3><span>v{v} · Windows 11</span></div>'
+    yield '<p>按住空闲岛下拉，看到勾号后松手即可唤起。推回即可取消。四个触发角按需开启，全部关闭时不启动位置检查定时器。</p>'
+    yield '<dl>'
+    for title, value, unit in [
+        ("GPU 帧耗时 P95", f'{metric(v,"p95_ms","pull_gpu"):.2f}', "ms"),
+        ("软件渲染帧耗时 P95", f'{metric(v,"p95_ms","pull_cpu"):.2f}', "ms"),
+        ("触发角检查 P95", f'{metric(v,"p95_us","corners"):.2f}', "μs"),
+        ("静置重绘请求", "0", "次")]:
+        yield f'<div><dt>{title}</dt><dd>{value} <small>{unit}</small></dd></div>'
+    yield '</dl>'
+    yield '<p>下拉与回弹共测 1,440 帧。每轮约 95% 的帧耗时不超过当轮 P95，以上显示三轮的中位数。1 毫秒等于 1,000 微秒。</p>'
+    yield '<p>触控板手势通过模拟触点验证。测试机未连接实体触控板，以上数据不含硬件识别延迟。</p>'
+    yield '<details class="method"><summary>逐轮数据与测试条件</summary>'
+    yield '<div class="shelf-table"><table><thead><tr><th>指标</th><th>第 1 轮</th><th>第 2 轮</th><th>第 3 轮</th></tr></thead><tbody>'
+    for title, k, field in [
+        ("GPU 帧 P50 (ms)", "pull_gpu", "median_ms"), ("GPU 帧 P95 (ms)", "pull_gpu", "p95_ms"),
+        ("软件帧 P50 (ms)", "pull_cpu", "median_ms"), ("软件帧 P95 (ms)", "pull_cpu", "p95_ms"),
+        ("触发角检查 P50 (μs)", "corners", "median_us"), ("触发角检查 P95 (μs)", "corners", "p95_us"),
+        ("10.4 唤醒 (ms)", "previous_profile", "wake_ms"), ("10.5 唤醒 (ms)", "current_profile", "wake_ms"),
+        ("10.4 启动台帧 P95 (ms)", "previous_profile", "draw_p95_ms"), ("10.5 启动台帧 P95 (ms)", "current_profile", "draw_p95_ms")]:
+        cells = "".join(f'<td>{r[field]:.2f}</td>' for r in runs[v][k])
+        yield f'<tr><th scope="row">{title}</th>{cells}</tr>'
+    yield '</tbody></table></div>'
+    yield '<p>i5-12600KF、RTX 5060 Ti。灵动岛用模拟指针轨迹驱动，200% 缩放离屏绘制，每轮预热 20 帧、下拉 120 帧、取消回弹 120 帧。计入动画更新、绘制和像素读回，不含显示同步或启动台打开时间。稳定后模拟 180 次时钟检查。</p>'
+    yield '<p>四角均开启，每轮用 Windows 定时器以 100 毫秒间隔采样 30 次。只统计位置检查函数耗时，不含等待、消息分发和后续动作，也不代表 CPU 占用率。</p>'
+    yield '<p>启动台另用相同布局、2560 × 1440、180 Hz 显示器交替测试两个版本。唤醒从深度待机计时到就绪，启动台帧耗时每轮测 500 帧，含提交等待。设备及系统负载会影响结果。</p>'
+    yield f'<p><a href="{REPO}/blob/v{v}/tools/benchmarks.json">原始数据 ↗</a>　<a href="{REPO}/blob/v{v}/src/verify_pull_benchmark.inl">动画测试 ↗</a>　<a href="{REPO}/blob/v{v}/src/verify_corner_benchmark.inl">触发角测试 ↗</a></p></details></article>'
+
+
 def web():
     yield '<section class="bench" id="performance" aria-labelledby="bench-title"><div class="section">'
     yield '<h2 id="bench-title">性能实测</h2>'
+    yield from wake_report("10.5.0")
     yield from shelf_report("10.4.0")
     yield '<div class="history-head"><h3>历史版本对比 · 6.6 至 9.0</h3><div class="switches" hidden role="group" aria-label="选择性能指标">'
     for i,p in enumerate(panels):

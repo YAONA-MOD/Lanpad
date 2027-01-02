@@ -544,5 +544,119 @@
         "long_commit_MiB": 47.1992
       }
     ]
+  },
+  "10.5.0": {
+    "system": "Windows 11 Pro, Core i5-12600KF, GeForce RTX 5060 Ti, 2560x1440 180 Hz",
+    "fixture": "Offscreen at 200% scale. Synthetic pointer coordinates. 20 warmup + 120 pull + 120 cancel/recoil frames, including CPU readback. 180 simulated resting ticks. Windows timer set to 100 ms. Corner check duration only, not wake latency. Profile runs alternate v10.4.0 and v10.5.0 with the same synthetic layout.",
+    "touchpad": "Simulated contacts. Raw Input registration checked, physical touchpad not present.",
+    "corners": [
+      {
+        "samples": 30,
+        "elapsed_ms": 3271.19,
+        "median_us": 38,
+        "p95_us": 124.3,
+        "total_us": 1597.1
+      },
+      {
+        "samples": 30,
+        "elapsed_ms": 3281.51,
+        "median_us": 60.6,
+        "p95_us": 205.6,
+        "total_us": 2616.5
+      },
+      {
+        "samples": 30,
+        "elapsed_ms": 3281.26,
+        "median_us": 43.6,
+        "p95_us": 248.4,
+        "total_us": 2613.5
+      }
+    ],
+    "pull_gpu": [
+      {
+        "WARP": 0,
+        "frames": 240,
+        "median_ms": 0.1413,
+        "p95_ms": 0.4852,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 0,
+        "frames": 240,
+        "median_ms": 0.1636,
+        "p95_ms": 0.4826,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 0,
+        "frames": 240,
+        "median_ms": 0.1699,
+        "p95_ms": 0.3946,
+        "idle_draw_requests": 0,
+        "failed": 0
+      }
+    ],
+    "pull_cpu": [
+      {
+        "WARP": 1,
+        "frames": 240,
+        "median_ms": 0.5413,
+        "p95_ms": 0.6773,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 1,
+        "frames": 240,
+        "median_ms": 0.5329,
+        "p95_ms": 0.659,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 1,
+        "frames": 240,
+        "median_ms": 0.5511,
+        "p95_ms": 0.7063,
+        "idle_draw_requests": 0,
+        "failed": 0
+      }
+    ],
+    "previous_profile": [
+      {
+        "draw_p95_ms": 5.6821,
+        "wake_ms": 93.3931,
+        "long_commit_MiB": 45.9922
+      },
+      {
+        "draw_p95_ms": 5.804,
+        "wake_ms": 84.4532,
+        "long_commit_MiB": 48.0156
+      },
+      {
+        "draw_p95_ms": 5.6683,
+        "wake_ms": 95.6475,
+        "long_commit_MiB": 48.8359
+      }
+    ],
+    "current_profile": [
+      {
+        "draw_p95_ms": 5.6708,
+        "wake_ms": 86.2882,
+        "long_commit_MiB": 46.6602
+      },
+      {
+        "draw_p95_ms": 5.7029,
+        "wake_ms": 109.855,
+        "long_commit_MiB": 48.7812
+      },
+      {
+        "draw_p95_ms": 6.0367,
+        "wake_ms": 81.0145,
+        "long_commit_MiB": 47.8242
+      }
+    ]
   }
 }

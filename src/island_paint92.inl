@@ -184,7 +184,7 @@ void paint(double at, Bitmap demo = {}) {
     float tools = smooth(clamp1(headerTools.value(at)));
     if (v < 1) {
         r.roundBox(centered(cx, b.height * .5f, 27 + 10 * hover.value(at), 2.25f), 1.125f, 0xffffff,
-                   (1 - smooth(soloShelf(at))) * (1 - e) * (1 - v) * .43f * (1 - footer(at)));
+                   (1 - smooth(pullStretch.value(at)*3)) * (1 - smooth(soloShelf(at))) * (1 - e) * (1 - v) * .43f * (1 - footer(at)));
     }
     float panel = other * smooth((u - .65f) / .35f);
     paintAgenda(r, (1 - air) * panel * smooth((calendarAmount(at) - .32f) / .68f) * (1 - smooth(jobs * 1.6f)),
@@ -365,6 +365,7 @@ void paint(double at, Bitmap demo = {}) {
     paintAir(r, air * smooth((u - .8f) / .2f), at);
     paintActivity(r, b, second, at);
     paintShelfChip(r,b,at);
+    paintPull(r,b,at);
     r.end(1);
     if (r.labels.size() > 58)
         r.labels.clear();

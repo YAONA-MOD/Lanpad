@@ -34,7 +34,8 @@
     u.quick = true;
     u.resultGroup = 0;
     for (auto term : {L"效率中心", L"灵动岛", L"音乐播放器", L"桌面岛", L"恢复工作区", L"电脑还有多少空间",
-                      L"图片转webp", L"关闭所有浏览器", L"左半屏"}) {
+                      L"图片转webp", L"关闭所有浏览器", L"左半屏", L"触控板", L"触摸板", L"灵动岛下拉",
+                      L"触发角", L"热角"}) {
         u.query = term;
         Keys keys;
         u.add90(keys);

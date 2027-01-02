@@ -165,6 +165,7 @@ void syncIsland90() {
         island = make_shared<notch::Island>();
         island->options = islandOptions;
         island->music = musicOptions;
+        island->wakeOptions = wakeOptions;
         island->shelfAction = [this](notch::Island::ShelfOp op,const Keys &paths) {
             return islandShelfAction(op,paths);
         };

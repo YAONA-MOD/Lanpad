@@ -65,6 +65,16 @@
         if (j == 5) {
             nav(330);
             expect(u.opt[Pad::Reverse], "reverse scrolling");
+            // Restoring wake gestures on this tab must not reset unrelated layout preferences.
+            nav(942);
+            nav(950 + wake::BL);
+            nav(971);
+            expect(u.wakeOptions.values[wake::BL] == wake::Action::Launcher, "click through to bind corner");
+            nav(226);
+            nav(949);
+            expect(!u.wakeOptions.corners() && u.opt[Pad::Reverse] && u.opt[Pad::GapX] == 110,
+                   "reset wake gestures preserves layout and reverse scrolling");
+            nav(204);
             nav(220);
             expect(u.opt == Pad::defaults(), "reset preferences");
         }

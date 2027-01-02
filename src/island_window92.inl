@@ -259,7 +259,7 @@ void dock() {
     updateRegion(playing::clock(), true);
     dirty = true;
 }
-static bool blocked(HWND self) {
+static bool blocked(HWND self,HMONITOR target=nullptr) {
     QUERY_USER_NOTIFICATION_STATE state{};
     if (SUCCEEDED(SHQueryUserNotificationState(&state)) &&
         (state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE ||
@@ -273,7 +273,7 @@ static bool blocked(HWND self) {
     if (!wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"Shell_TrayWnd"))
         return false;
     RECT r{};
-    auto screen = MonitorFromWindow(self, MONITOR_DEFAULTTOPRIMARY);
+    auto screen = target ? target : MonitorFromWindow(self, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO m = {sizeof(m)};
     if (IsZoomed(h) && (GetWindowLongPtrW(h, GWL_STYLE) & WS_CAPTION))
         return false;
@@ -308,6 +308,8 @@ void visibility(bool isLauncher, bool less) {
     visible = show;
     watchWindows(show);
     if (!visible) {
+        stopPull(playing::clock(), true);
+        pullWheelAmount=0;
         endAirSession();
         closeShelf(playing::clock());
         shelfView.set(0);
@@ -455,6 +457,7 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         receiveShelfImages();
         return 0;
     case WM_MOUSEWHEEL:
+        if (!(w&(MK_CONTROL|MK_SHIFT)) && scrollPull(GET_WHEEL_DELTA_WPARAM(w),at))return 0;
         if (shelfOpen) {
             shelfWheel += GET_WHEEL_DELTA_WPARAM(w);
             if (abs(shelfWheel) >= WHEEL_DELTA) {
@@ -482,6 +485,18 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
             receive(source->read(), at);
         return 0;
     case WM_TIMER:
+        if (w==4 && pullTracking) {
+            POINT pt{};
+            if(!GetCursorPos(&pt)||!ScreenToClient(window,&pt)||(GetAsyncKeyState(VK_ESCAPE)&0x8000)){
+                endPull({},at,true);
+                return 0;
+            }
+            P where{pt.x/scale,pt.y/scale};
+            if(GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON)?VK_RBUTTON:VK_LBUTTON)&0x8000)
+                movePull(where,at);
+            else endPull(where,at);
+            return 0;
+        }
         if (w == 1) {
             pumpLyrics(at);
             checkVisibility = true;
@@ -533,6 +548,7 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
     case WM_MOUSEMOVE: {
         TRACKMOUSEEVENT request = {sizeof(request), TME_LEAVE, window};
         TrackMouseEvent(&request);
+        if(pullTracking){movePull(p,at);return 0;}
         if ((w & MK_LBUTTON) && shelfIndex(down) >= 0) {
             dragFromShelf(p, at);
             if (down == Outside)
@@ -545,9 +561,11 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         leave(at);
         return 0;
     case WM_LBUTTONDOWN:
+        if(!(w&(MK_CONTROL|MK_SHIFT))&&beginPull(p,at))return 0;
         pointerDown(p, at);
         return 0;
     case WM_LBUTTONUP:
+        if(pullTracking){endPull(p,at);return 0;}
         pointerUp(p, at);
         return 0;
     case WM_RBUTTONUP:
@@ -569,6 +587,7 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         return 0;
     case WM_CAPTURECHANGED:
     case WM_CANCELMODE:
+        if(pullTracking){endPull({},at,true);return 0;}
         if (down != Outside) {
             cancel(at);
             if (!insideIsland)

@@ -42,6 +42,14 @@
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
 
+## [10.5.0 · 触控板手势、灵动岛下拉与屏幕触发角](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.5.0)
+
+2027-01-02 · Windows x64 · 3.18 MiB
+
+在「手势与唤醒」里为三指或四指轻点、四指捏合、双指上下滑和四角停留选择动作。按住空闲岛向下拉，出现勾号后松手即可唤起，回推可取消。触控板识别和屏幕触发角默认关闭，键盘快捷键和已有配置保留。
+
+**实测** 下拉与回弹单帧耗时 P95 三轮中位数为 GPU 0.48 ms、软件渲染 0.68 ms，含像素读回。启用四角时单次位置检查 P95 为 205.60 微秒。触控板使用模拟触点验证，未测实体触控板延迟。
+
 ## [10.4.0 · 灵动岛文件中转](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.4.0)
 
 2027-01-02 · Windows x64 · 3.16 MiB

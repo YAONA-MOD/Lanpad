@@ -1,5 +1,5 @@
 static constexpr const wchar_t *tabs[] = {L"常用设置", L"外观",     L"图标",   L"布局", L"动效",
-                                          L"手势",     L"应用管理", L"快捷键", L"系统", L"数据"};
+                                          L"手势与唤醒",     L"应用管理", L"快捷键", L"系统", L"数据"};
 static constexpr wchar_t tabIcons[] = {0xe80f, 0xe790, 0xe71d, 0xe8a9, 0xe768,
                                        0xe815, 0xe8b7, 0xe765, 0xe7f4, 0xe896};
 static constexpr UINT tabColors[] = {0x298cff, 0x905cf3, 0xef845a, 0x24a6c9, 0xf55987,
@@ -7,6 +7,7 @@ static constexpr UINT tabColors[] = {0x298cff, 0x905cf3, 0xef845a, 0x24a6c9, 0xf
 array<Motion, size(library::sourceNames) + 1> sourceToggle;
 array<Motion, 4> cardToggle;
 void setHub(int id) {
+    if(id==42){hasPad=!test&&wake::Touchpad::present();wakePreview={};}
     if (id == 37)
         for (int i = 0; i < notch::Options::Count; ++i)
             islandSwitch[i].set(float(islandOptions.on[i]));
@@ -74,7 +75,7 @@ void paintSettings() {
     if(zone(800,centered(113,623,180,43)) && hub<30) r.roundBox(centered(113,623,180,43),14,0xffffff,a*.11f);
     r.symbol(0xe945,48,623,18,a);
     r.caption(L"效率中心",74,623+downAmount(800),121,17,a,600,0xffffff,-1);
-    r.caption(L"Lanpad   10.4.0", 112, 655, 165, 12, a * .53f, 450);
+    r.caption(L"Lanpad   10.5.0", 112, 655, 165, 12, a * .53f, 450);
     if (zone(90, centered(761, 48, 42, 42)))
         r.circle(761, 48, 17, .14f * a);
     r.circle(761, 48, 16, .14f * a);
@@ -83,7 +84,7 @@ void paintSettings() {
         L"智能整理预览", L"已隐藏的应用",   L"重复与旧版本",   L"管理收藏",       L"主题与桌面",
         L"图标质量",     L"动态 Dock",      L"搜索与指令",     L"图标包与增强",   L"创意工作流",
         L"软件更新",     L"应用来源与筛选", L"自动隐藏的应用", L"自定义应用目录", L"应用资料库",
-        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源", L"效率中心",L"智能工作区",L"文件中转站",L"灵动岛与剪贴板",L"外观与社区",L"本地扩展",L"窗口管理",L"上岛内容",L"桌面模式",L"音乐与歌词",L"设备中心",L"岛上中转"};
+        L"扫描排除目录", L"桌面小组件",     L"玻璃与色彩", L"文件搜索与预览", L"性能与资源", L"效率中心",L"智能工作区",L"文件中转站",L"灵动岛与剪贴板",L"外观与社区",L"本地扩展",L"窗口管理",L"上岛内容",L"桌面模式",L"音乐与歌词",L"设备中心",L"岛上中转",L"触控板手势",L"灵动岛下拉",L"屏幕触发角",L"选择动作"};
     r.caption(hub < 10 ? tabs[hub] : extra[hub - 10], 246, 50, 390, 25, a, 630, 0xffffff, -1);
     r.line(246, 85, 772, 85, .8f, .18f * a);
     auto button = [&](int id, float x, float y, float w, wstring label, bool on = false) {
@@ -96,7 +97,8 @@ void paintSettings() {
         r.roundBox(b, 12, 0xffffff, (hot ? .34f : .13f) * a, .9f);
         r.caption(label, x, y + downAmount(id), w - 9, 15, a, on ? 600 : 470);
     };
-    if (hub <= 5)
+    if (hub == 5) button(949,663,49,119,L"重置唤醒手势");
+    if (hub < 5)
         button(220, 663, 49, 104, L"恢复默认");
     if (hub >= 10)
         button(226, 670, 49, 99, L"返回");
@@ -357,12 +359,8 @@ void paintSettings() {
             r.icon(cat.apps.at(pins.front()), 509, 600 - lift * 6, side, a);
         else
             brand(509, 600 - lift * 6, side, a);
-    } else if (hub == 5) {
-        group(123, 211);
-        parameter(Wheel, 166);
-        parameter(Reverse, 228);
-        parameter(Threshold, 290);
-        caption(L"长按或按住 Shift 拖动应用。横向轻扫可切换页面。", 380);
+    } else if (hub == 5 || (hub>=42 && hub<=45)) {
+#include "wake_view.inl"
     } else if (hub == 6) {
         group(112, 125);
         row(600, 145, L"应用资料库", L"搜索与批量管理");
@@ -1020,7 +1018,7 @@ void hubAction(int id) {
         notice(L"已恢复初始外观、布局参数和交互偏好");
         break;
     case 226:
-        setHub(hub==41?32:hub==40?37:hub==38?3:(hub==37||hub==39)?33:hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
+        setHub(hub==45?wakePage(editingWake):hub>=42?5:hub==41?32:hub==40?37:hub==38?3:(hub==37||hub==39)?33:hub>30?30:hub==30?0:hub==28?17:hub == 23 || hub == 25 ? 21 : section(hub));
         break;
     case 221:
         setHub(10);
