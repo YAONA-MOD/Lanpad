@@ -45,11 +45,8 @@ void readLyrics() {
 void click(Hit target, double at) {
     if (airClick(target, at))
         return;
-    if (target == OpenShelf) {
-        if (noticeHit(at) == OpenShelf && owner) {
-            retireAlert(at);
-            PostMessageW(owner, TaskRequest, WPARAM(Task::Files), 0);
-        }
+    if (target >= OpenShelf && target <= ShelfItem3) {
+        shelfClick(target, at);
         return;
     }
     if (target == OpenBluetooth) {
@@ -128,6 +125,8 @@ void pointerDown(P p, double at) {
     if (hot == Outside || hot == Notice)
         return;
     down = pressed = hot;
+    shelfOrigin = p;
+    shelfPress = shelfRevision;
     downRevision = track.revision;
     pressedTask = down >= Task0 && down <= Task3 ? tasks[down - Task0] : selectedTask;
     pressedMedia = media.to > 0;
@@ -154,6 +153,8 @@ void pointerUp(P p, double at) {
     bool sameItem = down < AirClose || airPressed == airState;
     if (down == OpenWeChat || down == OpenNotifications || down == OpenBluetooth || down == OpenShelf)
         sameItem = pressedAlert == alertSerial;
+    if (down >= OpenShelf && down <= ShelfItem3)
+        sameItem &= shelfPress == shelfRevision;
     if (down >= Row0 && down <= Row5)
         sameItem = pressedDay == agenda.selected && pressedEntry == agenda.at((down - Row0) / 2);
     if ((down >= Day0 && down <= Day6) || down == Add)
@@ -184,6 +185,7 @@ void pointerUp(P p, double at) {
     }
 }
 void freeSurface() {
+    releaseShelfImages();
     lens = {};
     prior.texture.Reset();
     cover.texture.Reset();
@@ -198,6 +200,7 @@ void createSurface(bool cpu = false, ID3D11Device *shared = nullptr, bool softwa
                  window ? MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY) : nullptr, shared, &hint,
                  nullptr, scale);
     renderer = move(device);
+    if (shelfOpen) requestShelfImages();
     // Keep this popup alpha-only. A DWM system backdrop paints the entire
     // fixed host rectangle, including pixels outside the input region.
     // The island shader and task pill own their antialiased edges.
@@ -206,7 +209,8 @@ void updateRegion(double at, bool force = false) {
     auto b = shape(at);
     auto badge = satellite(at);
     auto dot = bell(at);
-    if (!force && dot.half == lastBell.half && dot.cx == lastBell.cx && badge.open == lastBadge.open &&
+    auto chip = shelfBadge(at);
+    if (!force && chip.cx == lastShelf.cx && chip.half == lastShelf.half && chip.height == lastShelf.height && dot.half == lastBell.half && dot.cx == lastBell.cx && badge.open == lastBadge.open &&
         badge.cx == lastBadge.cx && badge.half == lastBadge.half && badge.height == lastBadge.height &&
         badge.inset == lastBadge.inset && last.half == b.half && last.height == b.height &&
         last.tray == b.tray && last.radius == b.radius)
@@ -220,6 +224,12 @@ void updateRegion(double at, bool force = false) {
             DeleteObject(extra);
         }
     }
+    if (chip.open > 0) {
+        if (auto extra = chip.region(scale)) {
+            CombineRgn(region, region, extra, RGN_OR);
+            DeleteObject(extra);
+        }
+    }
     if (!SetWindowRgn(window, region, FALSE)) {
         DeleteObject(region);
         return;
@@ -227,6 +237,7 @@ void updateRegion(double at, bool force = false) {
     last = b;
     lastBadge = badge;
     lastBell = dot;
+    lastShelf = chip;
 }
 void dock() {
     auto mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
@@ -298,6 +309,9 @@ void visibility(bool isLauncher, bool less) {
     watchWindows(show);
     if (!visible) {
         endAirSession();
+        closeShelf(playing::clock());
+        shelfView.set(0);
+        releaseShelfImages();
         airView.set(0);
         if (grip)
             ShowWindow(grip, SW_HIDE);
@@ -337,12 +351,12 @@ void visibility(bool isLauncher, bool less) {
 }
 void schedule(double at) {
     double seconds = animated(at) ? .015 : 999;
-    for (double event : {down == Outside ? enterAt : 0., leaveAt, toastUntil, seekUntil, alertUntil})
+    for (double event : {down == Outside ? enterAt : 0., leaveAt, toastUntil, seekUntil, alertUntil, shelfHintUntil, shelfClearUntil})
         if (event > 0)
             seconds = min(seconds, event - at);
     if (pauseUntil && !insideIsland && down == Outside && !flow.to && !flow.active(at))
         seconds = min(seconds, pauseUntil - at);
-    if ((flow.to || compactWords.to) && !calendar() && !taskTab && track.playing && !dragging())
+    if (!shelfOpen && (flow.to || compactWords.to) && !calendar() && !taskTab && track.playing && !dragging())
         seconds = min(seconds, reduced ? .5 : .075);
     if (seconds < 998)
         SetTimer(window, 2, UINT(clamp(seconds * 1000. + 1, 10., 60000.)), nullptr);
@@ -437,7 +451,18 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         if (w == PBT_POWERSETTINGCHANGE && l)
             powerEvent(*reinterpret_cast<POWERBROADCAST_SETTING *>(l), at);
         return TRUE;
+    case ShelfImages::Ready:
+        receiveShelfImages();
+        return 0;
     case WM_MOUSEWHEEL:
+        if (shelfOpen) {
+            shelfWheel += GET_WHEEL_DELTA_WPARAM(w);
+            if (abs(shelfWheel) >= WHEEL_DELTA) {
+                turnShelf(-shelfWheel / WHEEL_DELTA, at);
+                shelfWheel %= WHEEL_DELTA;
+            }
+            return 0;
+        }
         if (airView.to)
             return 0;
         if (flow.to && !calendar() && !taskTab && lyricsOpen.to && !lyrics.empty() && !hasClock()) {
@@ -508,6 +533,11 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
     case WM_MOUSEMOVE: {
         TRACKMOUSEEVENT request = {sizeof(request), TME_LEAVE, window};
         TrackMouseEvent(&request);
+        if ((w & MK_LBUTTON) && shelfIndex(down) >= 0) {
+            dragFromShelf(p, at);
+            if (down == Outside)
+                return 0;
+        }
         movePointer(p, at);
         return 0;
     }
@@ -521,6 +551,10 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         pointerUp(p, at);
         return 0;
     case WM_RBUTTONUP:
+        if (shelfOpen) {
+            shelfMenu(hit(p, at));
+            return 0;
+        }
         if (airView.to) {
             airClick(AirClose, at);
             return 0;
@@ -557,6 +591,7 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (!self || self->window != h)
         return DefWindowProcW(h, msg, w, l);
     try {
+        auto lifetime = self->weak_from_this().lock();
         return self->event(msg, w, l);
     } catch (...) {
         self->dirty = true;
@@ -586,6 +621,7 @@ bool create(bool useMedia = true) {
     return true;
 }
 ~Island() {
+    releaseShelfImages();
     if (windowDrop)
         RevokeDragDrop(window);
     if (gripDrop)

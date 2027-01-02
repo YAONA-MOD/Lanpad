@@ -157,7 +157,8 @@ void paint(double at, Bitmap demo = {}) {
     float phase = clamp1(reveal.value(at));
     float show = smooth((u - .39f) / .61f) * smooth(phase / .52f);
     float air = smooth(clamp1(airView.value(at)));
-    float song = (1 - air) * smooth((v - .47f) / .53f) * (1 - smooth(replace * 1.6f)) *
+    float other = 1 - smooth(clamp1(shelfView.value(at))*1.65f) * smooth(u * 3);
+    float song = other * (1 - air) * smooth((v - .47f) / .53f) * (1 - smooth(replace * 1.6f)) *
                  (1 - smooth(agendaMotion.value(at) * 1.47f)) * (1 - smooth(jobs * 1.47f));
     float songAlpha = show * song;
     auto where = RectF(dx + 1, 0, cx + b.half - 1, b.bodyHeight() - 1);
@@ -183,9 +184,9 @@ void paint(double at, Bitmap demo = {}) {
     float tools = smooth(clamp1(headerTools.value(at)));
     if (v < 1) {
         r.roundBox(centered(cx, b.height * .5f, 27 + 10 * hover.value(at), 2.25f), 1.125f, 0xffffff,
-                   (1 - e) * (1 - v) * .43f * (1 - footer(at)));
+                   (1 - smooth(soloShelf(at))) * (1 - e) * (1 - v) * .43f * (1 - footer(at)));
     }
-    float panel = smooth((u - .65f) / .35f);
+    float panel = other * smooth((u - .65f) / .35f);
     paintAgenda(r, (1 - air) * panel * smooth((calendarAmount(at) - .32f) / .68f) * (1 - smooth(jobs * 1.6f)),
                 at);
     paintTasks(r, (1 - air) * panel * smooth((jobs - .35f) / .65f), at);
@@ -348,10 +349,22 @@ void paint(double at, Bitmap demo = {}) {
             control(r, Output, Layout::midX(layout.control(2)), iconsY, iconA, true, at);
         }
     }
+    if (shelfView.value(at) > .001f && b.open > .62f) {
+        // Keep the whole grid within the moving capsule, including during a reversal.
+        float fit = min({1.f, 2 * b.half / Layout::width, b.bodyHeight() / shelfHeight});
+        Mat original;
+        r.dc->GetTransform(&original);
+        if (fit < 1)
+            r.dc->SetTransform(Mat::Scale(fit, fit, Point2F(cx, 0)) * original);
+        paintShelf(r, b, at);
+        if (fit < 1)
+            r.dc->SetTransform(original);
+    }
     r.dc->PopAxisAlignedClip();
     r.resolveSoft(where);
     paintAir(r, air * smooth((u - .8f) / .2f), at);
     paintActivity(r, b, second, at);
+    paintShelfChip(r,b,at);
     r.end(1);
     if (r.labels.size() > 58)
         r.labels.clear();

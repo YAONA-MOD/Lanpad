@@ -11,6 +11,7 @@
 #include "island_wechat.h"
 #include "island_notifications.h"
 #include "airpods_control.h"
+#include "shelf_preview.h"
 namespace notch {
 
 struct Shape {
@@ -299,6 +300,8 @@ struct Island : enable_shared_from_this<Island> {
         OpenNotifications,
         OpenBluetooth,
         OpenShelf,
+        ShelfClose, ShelfBack, ShelfNext, ShelfAll, ShelfCopy, ShelfZip, ShelfClear,
+        ShelfItem0, ShelfItem1, ShelfItem2, ShelfItem3,
         AirClose,
         AirSound,
         AirBluetooth,
@@ -328,9 +331,11 @@ struct Island : enable_shared_from_this<Island> {
     }
 #include "island_lyrics.inl"
 #include "activities96.inl"
+#include "island_shelf.inl"
     void expand(bool on, double at) {
         enterAt = leaveAt = 0;
         if (!on) {
+            closeShelf(at);
             if (airView.to)
                 closeAir(at);
             hot = Outside;
@@ -364,6 +369,9 @@ struct Island : enable_shared_from_this<Island> {
         float task = live(at) * (1 - m), alerted = sideNotice() ? 0.f : banner(at);
         w = lerp(w, Layout::activityWidth, task);
         h = lerp(h, Layout::activityHeight, task);
+        float files = soloShelf(at);
+        w = lerp(w, 112.f, files);
+        h = lerp(h, Layout::compactHeight, files);
         // A volume/brightness change fits inside the existing compact activity.
         // Keep both islands still while a key is held down.
         float resize = alerted * (levelOnly() ? (1 - m) * (1 - task) : 1);
@@ -396,7 +404,7 @@ struct Island : enable_shared_from_this<Island> {
             !(feedback == Feedback::Accessory && alertUntil > at))
             flash({0xe7f6, next.device, L"已切换"}, at, Feedback::Device);
         if (!options[Options::Media] || !next.available) {
-            if (media.to && flow.to && !taskTab && !calendarTab && !airView.to)
+            if (media.to && flow.to && !taskTab && !calendarTab && !airView.to && !shelfOpen)
                 expand(false, at);
             pauseUntil = 0;
             go(media, 0, at, .34f, 2);
@@ -497,6 +505,9 @@ struct Island : enable_shared_from_this<Island> {
     }
     Hit hit(P p, double at) const {
         auto b = shape(at);
+        auto chip = shelfBadge(at);
+        if (chip.open > .8f && chip.contains(p))
+            return OpenShelf;
         auto dot = bell(at);
         if (dot.open > .2f && dot.contains(p))
             return dot.open > .93f ? noticeHit(at) : Notice;
@@ -509,6 +520,8 @@ struct Island : enable_shared_from_this<Island> {
         if (b.open < .91f || !flow.to) {
             if (!flow.to && !sideNotice() && banner(at) > .2f && !displayingMeter(at))
                 return noticeHit(at);
+            if (!flow.to && soloShelf(at) > .88f && shelfEnabled())
+                return p.x >= cx + 19 ? Search : OpenShelf;
             return Body;
         }
         if (p.y >= b.bodyHeight()) {
@@ -518,6 +531,8 @@ struct Island : enable_shared_from_this<Island> {
                 return noticeHit(at);
             return Badge;
         }
+        if (shelfOpen || shelfView.value(at) > .05f)
+            return shelfOpen && shelfView.value(at) > .92f ? shelfHit(p) : Body;
         if (airView.to || airView.value(at) > .03f)
             return airView.to && airView.value(at) > .93f ? airHit(p) : Body;
         if ((taskTab ? taskView.value(at) < .92f : taskView.value(at) > .08f) ||
@@ -548,7 +563,7 @@ struct Island : enable_shared_from_this<Island> {
     void movePointer(P p, double at) {
         pointerX = clamp(p.x, 0.f, float(canvasW));
         auto target = hit(p, at);
-        bool tools = !airView.to && flow.to && !taskTab && !calendar() && !dragging() && target != Outside &&
+        bool tools = !shelfOpen && !airView.to && flow.to && !taskTab && !calendar() && !dragging() && target != Outside &&
                      p.y <= Layout::inset + Layout::art && p.x >= layout.nav(1).left - Layout::gap;
         go(headerTools, float(tools), at, .16f, 2);
         if (dragging()) {
@@ -567,7 +582,9 @@ struct Island : enable_shared_from_this<Island> {
         if (hot != target) {
             hot = target;
             // A glance at the detached reading must never open the player.
-            if (!flow.to && target != Body)
+            if (!flow.to && target == OpenShelf && shelfOptions[ShelfOptions::Hover])
+                enterAt = at + .19;
+            else if (!flow.to && target != Body)
                 enterAt = 0;
             else if (!flow.to && target == Body && !enterAt)
                 enterAt = at + dwell();
@@ -615,13 +632,37 @@ struct Island : enable_shared_from_this<Island> {
             pauseUntil = 0;
             go(media, 0, at, .34f, 2);
         }
+        if (!shelfOpen && !shelfView.active(at) && !shelfTextures.empty())
+            shelfTextures.clear();
+        for (auto *deadline : {&shelfHintUntil, &shelfClearUntil})
+            if (*deadline && at >= *deadline) {
+                *deadline = 0;
+                dirty = true;
+            }
         if (enterAt && at >= enterAt && insideIsland && down == Outside) {
             enterAt = 0;
-            if (hot == Body && (sideNotice() || banner(at) <= .2f || displayingMeter(at)))
+            if (hot == OpenShelf && shelfOptions[ShelfOptions::Hover])
+                showShelf(at);
+            else if (hot == Body && (sideNotice() || banner(at) <= .2f || displayingMeter(at)))
                 openPrimary(at);
         }
-        if (leaveAt && at >= leaveAt && !insideIsland && down == Outside && !dialog)
-            expand(false, at);
+        if (leaveAt && at >= leaveAt && !insideIsland && down == Outside && !dialog) {
+            // A detached badge can slide under a stationary cursor while joining the panel.
+            POINT cursor{};
+            bool reentered = false;
+            if (shelfOpen && window && GetCursorPos(&cursor) && WindowFromPoint(cursor) == window &&
+                ScreenToClient(window, &cursor)) {
+                P local{cursor.x / scale, cursor.y / scale};
+                if (hit(local, at) != Outside) {
+                    movePointer(local, at);
+                    TRACKMOUSEEVENT request = {sizeof(request), TME_LEAVE, window};
+                    TrackMouseEvent(&request);
+                    reentered = true;
+                }
+            }
+            if (!reentered)
+                expand(false, at);
+        }
         if (alertUntil && at >= alertUntil) {
             retireAlert(at);
         }
@@ -662,7 +703,7 @@ struct Island : enable_shared_from_this<Island> {
             lyricsOpen.set(0);
         }
         return dirty ||
-               (flow.to && !airView.to && !calendar() && !taskTab && track.playing && at - lastDraw > .05);
+               (flow.to && !shelfOpen && !airView.to && !calendar() && !taskTab && track.playing && at - lastDraw > .05);
     }
     static auto motions(auto &self) {
         return array{&self.noTime,       &self.headerTools,    &self.flow,
@@ -676,7 +717,8 @@ struct Island : enable_shared_from_this<Island> {
                      &self.counterFade,  &self.taskView,       &self.taskExtent,
                      &self.taskRowSize,  &self.agendaExtent,   &self.visibleMeeting,
                      &self.airView,      &self.airMode,        &self.airConversation,
-                     &self.airPersonal};
+                     &self.airPersonal,   &self.shelfView,       &self.shelfPresence,
+                     &self.shelfTurn,     &self.shelfArrival};
     }
     bool interacting(double at) const {
         for (auto m : motions(*this))
@@ -688,6 +730,7 @@ struct Island : enable_shared_from_this<Island> {
         return interacting(at) || any_of(levels.begin(), levels.end(), [&](auto &m) { return m.active(at); });
     }
 #include "island_paint96.inl"
+#include "island_shelf_paint.inl"
 #include "island_paint92.inl"
 #include "island_drop.inl"
 #include "island_idle92.inl"

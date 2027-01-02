@@ -4,6 +4,7 @@ int shelfKind96 = 0;
 size_t shelfFileCount = 0;
 double shelfStarted = 0;
 future<wstring> task90;
+#include "shelf_bridge.inl"
 bool listening90 = false, predict90 = false;
 map<pair<wstring, wstring>, unsigned> links90;
 void learn90(const wstring &key) {
@@ -55,6 +56,8 @@ size_t stageShelf90(const Keys &paths) {
         if (shelf90.size() < 64 && validTarget66(v) &&
             none_of(shelf90.begin(), shelf90.end(), [&](auto &k) { return !_wcsicmp(k.c_str(), v.c_str()); }))
             shelf90.push_back(v);
+    if (old != shelf90.size())
+        syncShelf();
     return shelf90.size() - old;
 }
 void addShelf90(const Keys &paths) {
@@ -113,10 +116,22 @@ void dragShelf90() {
 void finishShelf90() {
     if (!task90.valid() || task90.wait_for(chrono::seconds(0)) != future_status::ready)
         return;
-    KillTimer(win, 102);
+    if (!test) KillTimer(win, 102);
     nextStatus96 = 0;
     try {
         auto result = task90.get();
+        if (!shelfZipResult.empty()) {
+            auto dest = exchange(shelfZipResult, wstring{});
+            bool ok = shelfPercent96 && shelfPercent96->load() == 100;
+            bool staged = ok && stageShelf90({dest});
+            if (island) {
+                island->shelfProgress = -1;
+                if (staged && island->shelfOpen)
+                    island->shelfSelection = {dest};
+                island->hintShelf(staged ? L"已暂存 Lanpad.zip，可直接拖出" :
+                                    ok ? L"已保存到首个文件旁" : L"打包失败，请检查同名文件和权限",playing::clock());
+            }
+        }
         if (island && island->visible && islandOptions[notch::Options::FileJobs]) {
             if (shelfPercent96 && shelfPercent96->load() == 100) {
                 if (island->fileWork.icon)
@@ -128,6 +143,8 @@ void finishShelf90() {
         }
         notice(result);
     } catch (...) {
+        shelfZipResult.clear();
+        if (island) island->shelfProgress = -1;
         if (island && island->visible && islandOptions[notch::Options::FileJobs])
             island->flash({0xe7ba, L"文件处理失败", L"", -1, 0xffcb74}, playing::clock(),
                           notch::Island::Feedback::Error);
@@ -147,6 +164,7 @@ void shelfAction90(int id) {
     }
     if (id == 821) {
         shelf90.clear();
+        syncShelf();
         managePage = 0;
         return;
     }
@@ -154,6 +172,7 @@ void shelfAction90(int id) {
         size_t i = managePage * 6 + id - 880;
         if (i < shelf90.size())
             shelf90.erase(shelf90.begin() + i);
+        syncShelf();
         return;
     }
     if (id == 828 || id == 829) {
@@ -207,6 +226,7 @@ void shelfAction90(int id) {
                 done++;
             }
         }
+        if (done) syncShelf();
         notice(L"已重命名 " + to_wstring(done) + L" 项");
         return;
     }
@@ -220,6 +240,12 @@ void shelfAction90(int id) {
             return;
         encoder = v.front();
     }
+    beginShelfJob(id, paths, encoder, false);
+}
+void beginShelfJob(int id,const Keys &paths,const wstring &encoder,bool fromIsland) {
+    auto dest=(fs::path(paths.front()).parent_path()/L"Lanpad.zip").wstring();
+    shelfZipResult=fromIsland?dest:L"";
+    if (fromIsland && island) island->shelfProgress=0;
     shelfPercent96 = make_shared<atomic<int>>(0);
     shelfStarted = playing::clock();
     shelfKind96 = id;
@@ -244,6 +270,6 @@ void shelfAction90(int id) {
         return L"已在原目录生成 " + to_wstring(ok) + L" 张图片，跳过 " + to_wstring(paths.size() - ok) +
                L" 项";
     });
-    SetTimer(win, 102, 120, nullptr);
+    if (!test) SetTimer(win, 102, 120, nullptr);
     notice(L"正在后台处理，保留原文件");
 }

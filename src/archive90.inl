@@ -28,7 +28,8 @@ struct Archive90 {
     API90(write_free, int, ptr)
     API90(entry_new, ptr)
     API90(entry_free, void, ptr)
-    API90(entry_copy_pathname_w, void, ptr, const wchar_t *)
+    API90(entry_set_pathname_utf8, void, ptr, const char *)
+    API90(write_set_format_option, int, ptr, const char *, const char *, const char *)
     API90(entry_set_size, void, ptr, int64_t)
     API90(entry_set_filetype, void, ptr, unsigned)
     API90(entry_set_perm, void, ptr, unsigned)
@@ -50,11 +51,14 @@ struct Archive90 {
     }
     bool pack(const std::vector<std::wstring> &paths, HANDLE file, std::atomic<int> *percent) {
         if (!write_new || !write_set_format_zip || !write_open || !write_header || !write_data ||
-            !write_close || !write_free || !entry_new || !entry_free || !entry_copy_pathname_w ||
+            !write_close || !write_free || !entry_new || !entry_free || !entry_set_pathname_utf8 ||
+            !write_set_format_option ||
             !entry_set_size || !entry_set_filetype || !entry_set_perm)
             return false;
         writer = write_new();
-        if (!writer || write_set_format_zip(writer) || write_open(writer, file, nullptr, sink, nullptr))
+        if (!writer || write_set_format_zip(writer) ||
+            write_set_format_option(writer, "zip", "hdrcharset", "UTF-8") ||
+            write_open(writer, file, nullptr, sink, nullptr))
             return false;
         std::vector<char> buffer(1024 * 128);
         std::vector<std::wstring> names;
@@ -77,10 +81,12 @@ struct Archive90 {
             std::ifstream in(path, std::ios::binary);
             if (!in)
                 return false;
+            // Use UTF-8 for both the libarchive entry and the ZIP name on disk.
+            auto encoded = fs::path(name).u8string();
             auto e = entry_new();
             if (!e)
                 return false;
-            entry_copy_pathname_w(e, name.c_str());
+            entry_set_pathname_utf8(e, reinterpret_cast<const char *>(encoded.c_str()));
             entry_set_size(e, size);
             entry_set_filetype(e, 0100000);
             entry_set_perm(e, 0644);

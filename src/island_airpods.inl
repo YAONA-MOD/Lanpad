@@ -53,6 +53,7 @@ void closeAir(double at) {
 void openAir(const headset::Device &device, double at) {
     if (!device.product || !visible || !options[Options::Bluetooth])
         return;
+    closeShelf(at);
     airDevice = device;
     if (!airView.to)
         airReturn = flow.to != 0;

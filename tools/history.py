@@ -30,6 +30,12 @@ def size(row):
 
 
 def details(v):
+    if "shelf_gpu" in runs.get(v, {}):
+        gpu = metric(v, "p95_ms", "shelf_gpu")
+        cpu = metric(v, "p95_ms", "shelf_cpu")
+        return (f"灵动岛暂存 64 项、当前页 4 张预览，展开和收起每轮 240 帧，"
+                f"单帧绘制含读回的 P95 三轮中位数为 GPU {gpu:.2f} ms、软件渲染 {cpu:.2f} ms。"
+                "收起并静置后模拟 180 次时钟检查，未请求重绘。")
     if "desktop_gpu" in runs.get(v, {}):
         gpu = metric(v, "frame_p95_ms", "desktop_gpu")
         cpu = metric(v, "frame_p95_ms", "desktop_cpu")
@@ -100,9 +106,47 @@ methods = [
 ]
 
 
+def shelf_report(v):
+    gpu, cpu = ("shelf_gpu", "shelf_cpu")
+    if any(r["failed"] or r["idle_draw_requests"] or r["frames"] != 240 or r["thumbnails"] != 4
+           for k in (gpu, cpu) for r in runs[v][k]):
+        raise ValueError("Incomplete shelf checks")
+    yield '<article class="shelf-result" aria-labelledby="shelf-test">'
+    yield f'<div class="shelf-head"><h3 id="shelf-test">灵动岛文件中转</h3><span>v{v} · Windows 11</span></div>'
+    yield '<p>暂存 64 项，只为当前页加载 4 张预览。收起后释放图片，文件仍留在原处。</p>'
+    yield '<dl>'
+    for title, value, unit in [
+        ("GPU 帧耗时 P95", f'{metric(v, "p95_ms", gpu):.2f}', "ms"),
+        ("软件渲染帧耗时 P95", f'{metric(v, "p95_ms", cpu):.2f}', "ms"),
+        ("4 张预览加载", f'{metric(v, "icons_ms", gpu):.1f}', "ms"),
+        ("静置重绘请求", "0", "次")]:
+        yield f'<div><dt>{title}</dt><dd>{value} <small>{unit}</small></dd></div>'
+    yield '</dl>'
+    before, after = (metric(v, "wake_ms", g) for g in ("previous_profile", "current_profile"))
+    yield f'<p>同机交替测试，启动台深度待机唤醒耗时中位数由 10.3 的 {before:.2f}&nbsp;ms 降至 10.4 的 {after:.2f}&nbsp;ms。</p>'
+    yield '<p>灵动岛动画每轮预热 20 帧，展开和收起各采样 120 帧。P95 表示一轮中约 95% 的帧耗时不超过该值。上方显示三轮中位数。</p>'
+    yield '<details class="method"><summary>逐轮数据与测试条件</summary>'
+    yield '<div class="shelf-table"><table><thead><tr><th>指标（毫秒）</th><th>第 1 轮</th><th>第 2 轮</th><th>第 3 轮</th></tr></thead><tbody>'
+    for title, k, field in [
+        ("GPU 绘制 P50", gpu, "median_ms"), ("GPU 绘制 P95", gpu, "p95_ms"),
+        ("软件绘制 P50", cpu, "median_ms"), ("软件绘制 P95", cpu, "p95_ms"),
+        ("4 张预览加载", gpu, "icons_ms"),
+        ("10.3 启动台唤醒", "previous_profile", "wake_ms"), ("10.4 启动台唤醒", "current_profile", "wake_ms"),
+        ("10.3 启动台帧 P95", "previous_profile", "draw_p95_ms"), ("10.4 启动台帧 P95", "current_profile", "draw_p95_ms")]:
+        cells = "".join(f'<td>{r[field]:.2f}</td>' for r in runs[v][k])
+        yield f'<tr><th scope="row">{title}</th>{cells}</tr>'
+    yield '</tbody></table></div>'
+    yield '<p>测试机为 i5-12600KF、RTX 5060 Ti。灵动岛以 200% 缩放离屏绘制，使用 GPU 或 WARP，计入动画更新和像素读回。预览已就绪，不含屏幕同步和其他应用接收文件的时间。收起稳定后，以 60 Hz 模拟 180 次时钟检查。</p>'
+    yield '<p>预览单独计时，从发出请求到工作线程完成，使用项目内的 1 张 PNG 和 3 张 WebP，未清理系统缓存。文件大小和缓存状态会影响实际耗时。</p>'
+    yield '<p>启动台新旧版本在同一台电脑上交替测试，独立于灵动岛。唤醒从深度待机计时到就绪。隐藏窗口每轮绘制 500 帧，计入提交等待，屏幕为 2560 × 1440、180 Hz。</p>'
+    yield f'<p><a href="{REPO}/blob/v{v}/tools/benchmarks.json">原始数据 ↗</a>　<a href="{REPO}/blob/v{v}/src/verify_shelf_benchmark.inl">测试代码 ↗</a></p></details></article>'
+
+
 def web():
     yield '<section class="bench" id="performance" aria-labelledby="bench-title"><div class="section">'
-    yield '<div class="history-head"><h2 id="bench-title">性能实测</h2><div class="switches" hidden role="group" aria-label="选择性能指标">'
+    yield '<h2 id="bench-title">性能实测</h2>'
+    yield from shelf_report("10.4.0")
+    yield '<div class="history-head"><h3>历史版本对比 · 6.6 至 9.0</h3><div class="switches" hidden role="group" aria-label="选择性能指标">'
     for i,p in enumerate(panels):
         yield f'<button aria-pressed="{str(i==0).lower()}" aria-controls="plot-{i}">{p[0]}</button>'
     yield '</div></div><div aria-live="polite">'

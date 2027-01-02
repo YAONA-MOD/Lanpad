@@ -37,10 +37,27 @@ if (hub == 30) {
     caption(L"仅记录已识别应用的窗口位置，最多 16 个。不会保存文档内容。", 420);
     caption(L"缺少屏幕时自动移回可用区域。恢复前可查看待打开的项目。", 452);
     button(816, 349, 520, 208, L"清除这组布局");
+} else if (hub == 41) {
+    row(870 + notch::Options::FileJobs, 129, L"文件暂存与进度",
+        islandOptions[notch::Options::FileJobs] ? L"开启" : L"关闭");
+    group(163,336);
+    const wchar_t *names[] = {L"拖入时展开接收提示", L"悬停自动展开文件列表", L"成功拖出后移除暂存项",
+                              L"收起时显示数量", L"清空后自动隐藏", L"退出后保留暂存路径"};
+    for (int i=0;i<notch::ShelfOptions::Count;++i) {
+        float y=191.f+56*i;
+        auto hot=zone(931+i,centered(509,y,514,48));
+        if(hot)r.roundBox(centered(509,y,514,48),13,0xffffff,.08f*a);
+        r.caption(names[i],265,y,375,17,a,490,0xffffff,-1);
+        toggleGlass(y,float(shelfOptions.flags[i]),hot);
+    }
+    caption(islandOn90 ? L"全屏游戏或演示时，文件入口跟随灵动岛隐藏。" : L"请先在「灵动岛与剪贴板」开启桌面灵动岛。", 535);
+    caption(L"移除和清空只影响列表。拖出始终按复制操作，原文件留在原处。", 570);
+    caption(L"打包后在首个文件旁生成 Lanpad.zip，跳过同名文件。", 605);
 } else if (hub == 32) {
     auto n = int(shelf90.size());
     managePage = clamp(managePage, 0, max(0, (n - 1) / 6));
-    caption(L"共 " + to_wstring(n) + L" / 64 项  ·  点击条目移除，自动忽略重复路径", 119);
+    r.caption(L"共 " + to_wstring(n) + L" / 64 项  ·  点击条目移除",252,119,360,15,a*.8f,450,0xffffff,-1);
+    button(930,700,119,134,L"岛上中转设置");
     group(146, 306);
     if (!n) {
         r.symbol(0xe8b7, 509, 253, 42, a * .65f);

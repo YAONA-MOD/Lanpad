@@ -32,6 +32,7 @@ void save90() {
 void init90() {
     readDesks90();
     loadIslandOptions();
+    restoreShelf();
     auto v = lines(dataDir / L"center.tsv");
     if (v.empty())
         return;
@@ -118,6 +119,14 @@ void add90(Keys &keys) {
 }
 size_t devicePage = 0;
 void action90(int id) {
+    if (id == 930) {
+        setHub(41);
+        return;
+    }
+    if (id >= 931 && id < 931 + notch::ShelfOptions::Count) {
+        changeShelfOption(id - 931);
+        return;
+    }
     if (id == 913) {
         if (!test && INT_PTR(ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr,
                                            nullptr, SW_SHOWNORMAL)) <= 32)

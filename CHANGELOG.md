@@ -42,6 +42,14 @@
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
 
+## [10.4.0 · 灵动岛文件中转](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.4.0)
+
+2027-01-02 · Windows x64 · 3.16 MiB
+
+拖入本机文件，点击暂存提示或悬停文件夹，直接在岛上预览、多选、复制、拖出和打包 ZIP。保留原中转站页面和已有配置。拖出后默认保留记录，跨启动保留路径需单独开启。修复部分环境下中文文件名打包失败的问题。
+
+**实测** 灵动岛暂存 64 项、当前页 4 张预览，展开和收起每轮 240 帧，单帧绘制含读回的 P95 三轮中位数为 GPU 0.62 ms、软件渲染 0.74 ms。收起并静置后模拟 180 次时钟检查，未请求重绘。
+
 ## [10.3.0 · 轻量版、文件暂存与设备中心](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.3.0)
 
 2027-01-02 · Windows x64 · 3.14 MiB

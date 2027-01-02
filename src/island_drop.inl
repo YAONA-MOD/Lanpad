@@ -26,7 +26,7 @@ struct FileTarget final : IDropTarget {
         return n;
     }
     static bool enabled(const shared_ptr<Island> &s) {
-        return s && s->visible && !s->dialog && s->options[Options::FileJobs] && s->stageFiles;
+        return s && s->visible && !s->dialog && s->options[Options::FileJobs] && !s->shelfDragging && s->stageFiles;
     }
     static FORMATETC format() {
         return {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
@@ -42,7 +42,7 @@ struct FileTarget final : IDropTarget {
         auto s = parent.lock();
         bool accept = offered && enabled(s) && (*effect & DROPEFFECT_COPY);
         *effect = accept ? DROPEFFECT_COPY : DROPEFFECT_NONE;
-        if (accept) {
+        if (accept && s->shelfOptions[ShelfOptions::Drop] && !s->shelfOpen) {
             auto at = playing::clock();
             if (s->feedback != Feedback::DropHint || s->alertUntil <= at) {
                 s->enterAt = 0;
@@ -119,7 +119,9 @@ struct FileTarget final : IDropTarget {
                                 ? L"已暂存 " + to_wstring(added) + L" 项 · 中转站"
                                 : L"已暂存 " + to_wstring(added) + L"/" + to_wstring(count) + L" 项";
             auto at = playing::clock();
-            if (s->flash({0xe8b7, move(label), L"", -1, 0x84d9ff}, at, Feedback::Staged))
+            if (s->shelfOpen)
+                s->hintShelf(move(label),at);
+            else if (s->flash({0xe8b7, move(label), L"", -1, 0x84d9ff}, at, Feedback::Staged))
                 s->alertUntil = at + 3.5;
         } catch (...) {
             return E_FAIL;

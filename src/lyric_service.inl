@@ -88,7 +88,7 @@ SongText findLyrics(const Track &song) {
         return {};
     preview::Apartment apartment;
     using Handle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
-    Handle api(WinHttpOpen(L"Lanpad/10.3.0 (https://github.com/YAONA-MOD/Lanpad)",
+    Handle api(WinHttpOpen(L"Lanpad/10.4.0 (https://github.com/YAONA-MOD/Lanpad)",
                            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
                            0),
                WinHttpCloseHandle);

@@ -67,7 +67,8 @@ float contentHeight(double at) const {
     float player = Layout::playerHeight - missingTime(at) * Layout::timelineSpace;
     float base = lerp(lerp(player, agendaExtent.value(at), calendarAmount(at)), taskExtent.value(at),
                       clamp1(taskView.value(at)));
-    return lerp(base, Layout::playerHeight, clamp1(airView.value(at)));
+    base = lerp(base, Layout::playerHeight, clamp1(airView.value(at)));
+    return lerp(base, shelfHeight, clamp1(shelfView.value(at)));
 }
 float footerOpacity(const Shape &b, double) const {
     return smooth((b.tray - .7f) / .3f);
@@ -458,6 +459,7 @@ Hit panelHit(P p, double at) const {
     return Body;
 }
 void showTasks(double at) {
+    closeShelf(at);
     if (airView.to)
         closeAir(at);
     if (!taskCount)
@@ -475,6 +477,7 @@ void showTasks(double at) {
     expand(true, at);
 }
 void showCalendar(bool on, double at) {
+    closeShelf(at);
     hot = Outside;
     go(seekLift, 0, at, .18f);
     taskTab = false;
@@ -485,6 +488,10 @@ void showCalendar(bool on, double at) {
     dirty = true;
 }
 void visitTask(Task id, double at) {
+    if (id == Task::Files && shelfEnabled()) {
+        showShelf(at);
+        return;
+    }
     if (id == Task::Meeting) {
         if (upcomingIndex >= 0 && upcomingIndex < int(agenda.items.size())) {
             auto day = agenda.items[upcomingIndex].day;

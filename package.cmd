@@ -19,5 +19,5 @@ exit /b 0
 
 :setup
 rc /nologo %~2 /fo build\setup.res src\setup.rc || exit /b 1
-cl /nologo /utf-8 /std:c++20 /EHsc /W4 /O1 /MT /DUNICODE /D_UNICODE /Fobuild\setup.obj /Fe:dist\Lanpad-%~1-10.3.0.exe src\setup.cpp build\setup.res /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib ole32.lib uuid.lib || exit /b 1
+cl /nologo /utf-8 /std:c++20 /EHsc /W4 /O1 /MT /DUNICODE /D_UNICODE /Fobuild\setup.obj /Fe:dist\Lanpad-%~1-10.4.0.exe src\setup.cpp build\setup.res /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib ole32.lib uuid.lib || exit /b 1
 exit /b 0

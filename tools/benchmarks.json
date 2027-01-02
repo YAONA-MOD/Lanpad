@@ -442,5 +442,107 @@
     "launcher_checks": 414,
     "island_checks": 140,
     "ui_checks": 31
+  },
+  "10.4.0": {
+    "system": "Windows 11 Pro, Core i5-12600KF, GeForce RTX 5060 Ti, 2560x1440 180 Hz",
+    "fixture": "Offscreen at 200% scale. 64 references, 4 local images. 20 warmup, 120 expand + 120 collapse frames, including CPU readback. 180 simulated resting ticks. No cache flush. Profile runs alternate v10.3.0 and v10.4.0 with the same synthetic layout.",
+    "shelf_gpu": [
+      {
+        "WARP": 0,
+        "frames": 240,
+        "median_ms": 0.2293,
+        "p95_ms": 0.673,
+        "thumbnails": 4,
+        "icons_ms": 57.7696,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 0,
+        "frames": 240,
+        "median_ms": 0.2275,
+        "p95_ms": 0.6176,
+        "thumbnails": 4,
+        "icons_ms": 59.4145,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 0,
+        "frames": 240,
+        "median_ms": 0.2233,
+        "p95_ms": 0.6164,
+        "thumbnails": 4,
+        "icons_ms": 49.3392,
+        "idle_draw_requests": 0,
+        "failed": 0
+      }
+    ],
+    "shelf_cpu": [
+      {
+        "WARP": 1,
+        "frames": 240,
+        "median_ms": 0.5655,
+        "p95_ms": 0.7386,
+        "thumbnails": 4,
+        "icons_ms": 55.307,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 1,
+        "frames": 240,
+        "median_ms": 0.5639,
+        "p95_ms": 0.8215,
+        "thumbnails": 4,
+        "icons_ms": 68.8192,
+        "idle_draw_requests": 0,
+        "failed": 0
+      },
+      {
+        "WARP": 1,
+        "frames": 240,
+        "median_ms": 0.5711,
+        "p95_ms": 0.7009,
+        "thumbnails": 4,
+        "icons_ms": 54.8251,
+        "idle_draw_requests": 0,
+        "failed": 0
+      }
+    ],
+    "previous_profile": [
+      {
+        "draw_p95_ms": 7.8855,
+        "wake_ms": 99.6174,
+        "long_commit_MiB": 48.6641
+      },
+      {
+        "draw_p95_ms": 5.7352,
+        "wake_ms": 105.136,
+        "long_commit_MiB": 45.3203
+      },
+      {
+        "draw_p95_ms": 6.1153,
+        "wake_ms": 100.331,
+        "long_commit_MiB": 50.1094
+      }
+    ],
+    "current_profile": [
+      {
+        "draw_p95_ms": 5.7274,
+        "wake_ms": 84.6465,
+        "long_commit_MiB": 47.8008
+      },
+      {
+        "draw_p95_ms": 5.739,
+        "wake_ms": 94.3001,
+        "long_commit_MiB": 46.9648
+      },
+      {
+        "draw_p95_ms": 5.7152,
+        "wake_ms": 81.4246,
+        "long_commit_MiB": 47.1992
+      }
+    ]
   }
 }

@@ -13,8 +13,8 @@
   <title>岚 · 启动台 — Lanpad for Windows</title>
   <link rel="icon" href="./assets/lan.ico?v=772">
   <link rel="preload" href="./assets/lan.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=1030">
-  <script src="./site.js?v=1030" defer></script>
+  <link rel="stylesheet" href="./style.css?v=1040">
+  <script src="./site.js?v=1040" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -42,14 +42,14 @@
   </header>
   <div class="hero section">
   <div class="intro">
-    <a class="version" href="#updates"><i></i><span data-version>v10.3.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
+    <a class="version" href="#updates"><i></i><span data-version>v10.4.0</span> <b></b> 版本更新 <svg><use href="#arrow"/></svg></a>
     <h1>岚<span>·</span>启动台</h1>
     <p>轻巧的 Windows 原生启动台。<br>批量整理应用，也可以把岚设为日常桌面。</p>
     <div class="actions">
       <a class="download pill" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Light.exe"><svg><use href="#win"/></svg>下载轻量版</a>
       <button class="watch pill" data-start="0" aria-haspopup="dialog"><svg><use href="#play"/></svg>观看宣传片 <span>02:09</span></button>
     </div>
-    <div class="meta">Windows x64 <b>·</b> <span data-size>3.14 MiB</span> <b>·</b> <a class="offline-link" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Offline.exe">离线整包 <span data-offline-size>28.01 MiB</span></a></div>
+    <div class="meta">Windows x64 <b>·</b> <span data-size>3.16 MiB</span> <b>·</b> <a class="offline-link" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Offline.exe">离线整包 <span data-offline-size>28.04 MiB</span></a></div>
     <a class="traffic" href="#counting" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>官网浏览 <strong data-views></strong></span><b></b>
@@ -124,7 +124,35 @@
 </section>
 <!-- history:start -->
 <section class="bench" id="performance" aria-labelledby="bench-title"><div class="section">
-<div class="history-head"><h2 id="bench-title">性能实测</h2><div class="switches" hidden role="group" aria-label="选择性能指标">
+<h2 id="bench-title">性能实测</h2>
+<article class="shelf-result" aria-labelledby="shelf-test">
+<div class="shelf-head"><h3 id="shelf-test">灵动岛文件中转</h3><span>v10.4.0 · Windows 11</span></div>
+<p>暂存 64 项，只为当前页加载 4 张预览。收起后释放图片，文件仍留在原处。</p>
+<dl>
+<div><dt>GPU 帧耗时 P95</dt><dd>0.62 <small>ms</small></dd></div>
+<div><dt>软件渲染帧耗时 P95</dt><dd>0.74 <small>ms</small></dd></div>
+<div><dt>4 张预览加载</dt><dd>57.8 <small>ms</small></dd></div>
+<div><dt>静置重绘请求</dt><dd>0 <small>次</small></dd></div>
+</dl>
+<p>同机交替测试，启动台深度待机唤醒耗时中位数由 10.3 的 100.33&nbsp;ms 降至 10.4 的 84.65&nbsp;ms。</p>
+<p>灵动岛动画每轮预热 20 帧，展开和收起各采样 120 帧。P95 表示一轮中约 95% 的帧耗时不超过该值。上方显示三轮中位数。</p>
+<details class="method"><summary>逐轮数据与测试条件</summary>
+<div class="shelf-table"><table><thead><tr><th>指标（毫秒）</th><th>第 1 轮</th><th>第 2 轮</th><th>第 3 轮</th></tr></thead><tbody>
+<tr><th scope="row">GPU 绘制 P50</th><td>0.23</td><td>0.23</td><td>0.22</td></tr>
+<tr><th scope="row">GPU 绘制 P95</th><td>0.67</td><td>0.62</td><td>0.62</td></tr>
+<tr><th scope="row">软件绘制 P50</th><td>0.57</td><td>0.56</td><td>0.57</td></tr>
+<tr><th scope="row">软件绘制 P95</th><td>0.74</td><td>0.82</td><td>0.70</td></tr>
+<tr><th scope="row">4 张预览加载</th><td>57.77</td><td>59.41</td><td>49.34</td></tr>
+<tr><th scope="row">10.3 启动台唤醒</th><td>99.62</td><td>105.14</td><td>100.33</td></tr>
+<tr><th scope="row">10.4 启动台唤醒</th><td>84.65</td><td>94.30</td><td>81.42</td></tr>
+<tr><th scope="row">10.3 启动台帧 P95</th><td>7.89</td><td>5.74</td><td>6.12</td></tr>
+<tr><th scope="row">10.4 启动台帧 P95</th><td>5.73</td><td>5.74</td><td>5.72</td></tr>
+</tbody></table></div>
+<p>测试机为 i5-12600KF、RTX 5060 Ti。灵动岛以 200% 缩放离屏绘制，使用 GPU 或 WARP，计入动画更新和像素读回。预览已就绪，不含屏幕同步和其他应用接收文件的时间。收起稳定后，以 60 Hz 模拟 180 次时钟检查。</p>
+<p>预览单独计时，从发出请求到工作线程完成，使用项目内的 1 张 PNG 和 3 张 WebP，未清理系统缓存。文件大小和缓存状态会影响实际耗时。</p>
+<p>启动台新旧版本在同一台电脑上交替测试，独立于灵动岛。唤醒从深度待机计时到就绪。隐藏窗口每轮绘制 500 帧，计入提交等待，屏幕为 2560 × 1440、180 Hz。</p>
+<p><a href="https://github.com/YAONA-MOD/Lanpad/blob/v10.4.0/tools/benchmarks.json">原始数据 ↗</a>　<a href="https://github.com/YAONA-MOD/Lanpad/blob/v10.4.0/src/verify_shelf_benchmark.inl">测试代码 ↗</a></p></details></article>
+<div class="history-head"><h3>历史版本对比 · 6.6 至 9.0</h3><div class="switches" hidden role="group" aria-label="选择性能指标">
 <button aria-pressed="true" aria-controls="plot-0">搜索</button>
 <button aria-pressed="false" aria-controls="plot-1">P95</button>
 <button aria-pressed="false" aria-controls="plot-2">唤醒</button>
@@ -177,7 +205,7 @@
 <a href="https://github.com/YAONA-MOD/Lanpad/blob/main/CHANGELOG.md">完整数据与复测步骤 ↗</a></details></div></section>
 <section class="section history" id="updates" aria-labelledby="log-title">
 <div class="history-head"><h2 id="log-title">更新日志</h2><div class="switches" hidden role="group" aria-label="按主版本筛选">
-<button data-major="" aria-pressed="true">全部 24</button>
+<button data-major="" aria-pressed="true">全部 25</button>
 <button data-major="10" aria-pressed="false">10.x</button>
 <button data-major="9" aria-pressed="false">9.x</button>
 <button data-major="7" aria-pressed="false">7.x</button>
@@ -185,7 +213,11 @@
 <button data-major="5" aria-pressed="false">5.x</button>
 <button data-major="4" aria-pressed="false">4.x</button>
 </div></div><div class="entries">
-<details id="v10.3.0" data-series="10" open><summary><b>10.3.0</b><span>轻量版、文件暂存与设备中心</span><time>2027-01-02</time></summary>
+<details id="v10.4.0" data-series="10" open><summary><b>10.4.0</b><span>灵动岛文件中转</span><time>2027-01-02</time></summary>
+<div class="note"><p>拖入本机文件，点击暂存提示或悬停文件夹，直接在岛上预览、多选、复制、拖出和打包 ZIP。保留原中转站页面和已有配置。拖出后默认保留记录，跨启动保留路径需单独开启。修复部分环境下中文文件名打包失败的问题。</p>
+<p class="measured"><strong>实测</strong> 灵动岛暂存 64 项、当前页 4 张预览，展开和收起每轮 240 帧，单帧绘制含读回的 P95 三轮中位数为 GPU 0.62 ms、软件渲染 0.74 ms。收起并静置后模拟 180 次时钟检查，未请求重绘。</p>
+<div>Windows x64 · 3.16 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.4.0">GitHub 发布页 ↗</a></div></div></details>
+<details id="v10.3.0" data-series="10"><summary><b>10.3.0</b><span>轻量版、文件暂存与设备中心</span><time>2027-01-02</time></summary>
 <div class="note"><p>默认下载轻量版，保留离线整包。首次启用 AirPods 增强且确需驱动时，岚会征得确认并下载校验组件。拖动本机文件到灵动岛可暂存至中转站，搜索「设备中心」可查看蓝牙电量。升级保留原布局、设置和蓝牙授权选择。</p>
 <p class="measured"><strong>实测</strong> 与 10.2.0 同机对照，1 万个模拟应用的搜索中位耗时从 30.70 降至 1.86 毫秒，深度待机唤醒中位耗时从 78.44 降至 42.98 毫秒。搜索预热后三轮，唤醒各六轮，结果随设备与负载而异。</p>
 <div>Windows x64 · 3.14 MiB <a href="https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.3.0">GitHub 发布页 ↗</a></div></div></details>
@@ -277,9 +309,9 @@
   <div class="downloadPanel">
     <img class="appmark" src="./assets/lan.png?v=772" width="72" height="72" loading="lazy" alt="">
     <h2>安装岚启动台</h2>
-    <p><span data-version>v10.3.0</span>　Windows x64　<span data-size>3.14 MiB</span></p>
+    <p><span data-version>v10.4.0</span>　Windows x64　<span data-size>3.16 MiB</span></p>
     <a class="pill download" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Light.exe"><svg><use href="#win"/></svg>下载轻量版</a>
-    <p class="alternate"><a class="offline-link" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Offline.exe">离线整包 <span data-offline-size>28.01 MiB</span></a></p>
+    <p class="alternate"><a class="offline-link" href="https://github.com/YAONA-MOD/Lanpad/releases/latest/download/Lanpad-Offline.exe">离线整包 <span data-offline-size>28.04 MiB</span></a></p>
     <p class="verify"><a href="https://github.com/YAONA-MOD/Lanpad/releases/latest" target="_blank" rel="noopener">发布说明与 SHA-256 校验值 ↗</a></p>
   </div>
   <ol>

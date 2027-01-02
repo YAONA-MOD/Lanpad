@@ -950,12 +950,15 @@ static int benchmarkSplit(bool cpu, bool music = false) {
          << " failed=" << bad << endl;
     return bad || (!music && (!seams || !gaps)) || (cpu && !r.software);
 }
+#include "verify_shelf_benchmark.inl"
 int main(int argc, char **argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     OleInitialize(nullptr);
     int result = 1;
     try {
-        if (argc > 1 && string(argv[1]) == "--benchmark-music")
+        if (argc > 1 && string(argv[1]) == "--benchmark-shelf")
+            result = benchmarkShelf(argc > 2 && string(argv[2]) == "--cpu");
+        else if (argc > 1 && string(argv[1]) == "--benchmark-music")
             result = benchmarkSplit(argc > 2 && string(argv[2]) == "--cpu", true);
         else if (argc > 1 && string(argv[1]) == "--benchmark-split")
             result = benchmarkSplit(argc > 2 && string(argv[2]) == "--cpu");

@@ -119,6 +119,7 @@ int verifyIslandUI() {
         expect(s->noticeHit(playing::clock()) == notch::Island::OpenShelf, "result opens shelf");
         send(false);
         expect(!effect && u.shelf90.size() == 2, "duplicate drop ignored");
+#include "verify_shelf.inl"
         u.shelf90.assign(63, L"other");
         send(false);
         expect(effect == DROPEFFECT_COPY && u.shelf90.size() == 64, "shelf capacity enforced");
@@ -129,6 +130,12 @@ int verifyIslandUI() {
     }
     u.islandOn90 = false;
     u.islandOptions.on = defaults;
+    u.hubAction(802);
+    expect(u.hub == 32, "classic transfer page retained");
+    u.hubAction(930);
+    expect(u.hub == 41, "shelf settings");
+    shot(L"shelf-options.png");
+    u.hubAction(807);
     u.noticePending = true;
     u.noticeRequest = 11;
     u.finishPermission(10, LPARAM(notices::Access::Allowed));

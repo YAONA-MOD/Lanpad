@@ -86,6 +86,7 @@ void switchIslandOption(int slot, bool granted = false) {
     if (island) {
         auto at = playing::clock();
         island->options = next;
+        if (slot == notch::Options::FileJobs) syncShelf(false);
         if (slot == notch::Options::WeChat || slot == notch::Options::Notifications ||
             slot == notch::Options::Bluetooth) {
             island->configureSignals(at);
@@ -118,6 +119,13 @@ void islandWork96() {
     if (at < nextStatus96)
         return;
     nextStatus96 = at + .124;
+    if (!shelfZipResult.empty() && shelfPercent96) {
+        int progress = shelfPercent96->load();
+        if (island->shelfProgress != progress) {
+            island->shelfProgress = progress;
+            if (island->shelfOpen) island->dirty = true;
+        }
+    }
     notch::Status work, fileWork, focusTask;
     if (islandOptions[notch::Options::Focus] && timer90 > now()) {
         double seconds = ceil(max(0., timer90 - now()));
@@ -157,6 +165,10 @@ void syncIsland90() {
         island = make_shared<notch::Island>();
         island->options = islandOptions;
         island->music = musicOptions;
+        island->shelfAction = [this](notch::Island::ShelfOp op,const Keys &paths) {
+            return islandShelfAction(op,paths);
+        };
+        syncShelf(false);
         island->devicesChanged = [this] {
             if (visible && ui.settings() && hub == 40)
                 wakeUntil = max(wakeUntil, now() + .05);

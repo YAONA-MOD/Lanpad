@@ -31,18 +31,20 @@ struct IconPixels {
         return hits == 4;
     }
 };
-IconPixels shellArt(const wstring &itemPath) {
+IconPixels shellArt(const wstring &itemPath, int edge = 256, bool thumbnail = false) {
     using Microsoft::WRL::ComPtr;
     IconPixels img;
     ComPtr<IShellItemImageFactory> item;
     if (FAILED(SHCreateItemFromParsingName(itemPath.c_str(), nullptr, IID_PPV_ARGS(&item))))
         return img;
     HBITMAP hb = nullptr;
-    if (FAILED(item->GetImage({256, 256}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &hb)))
+    auto flags = thumbnail ? SIIGBF_RESIZETOFIT : edge == 256 ? SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK : SIIGBF_ICONONLY;
+    if (FAILED(item->GetImage({edge, edge}, flags, &hb)))
         return img;
     BITMAP b = {};
     GetObjectW(hb, sizeof(b), &b);
-    if (b.bmWidth > 0 && b.bmHeight > 0 && b.bmHeight <= 2048 && b.bmWidth <= 2048) {
+    int limit = edge == 256 ? 2048 : edge;
+    if (b.bmWidth > 0 && b.bmHeight > 0 && b.bmHeight <= limit && b.bmWidth <= limit) {
         img.w = b.bmWidth;
         img.h = b.bmHeight;
         img.pixels.resize(img.w * img.h);

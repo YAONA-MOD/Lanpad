@@ -317,6 +317,23 @@ body:has(dialog[open]){overflow:hidden}
 }
 
 /* Release history and same-device benchmarks */
+.shelf-result{margin:32px 0 52px;padding:clamp(20px,3.2vw,44px);border-radius:28px;background:#ffffffc9;border:1px solid #fff;box-shadow:0 16px 54px #2966a30c}
+.shelf-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;margin-bottom:10px}
+.shelf-head h3,.bench .history-head h3{margin:0;font-size:clamp(20px,2vw,26px);letter-spacing:-.025em}
+.shelf-head span{color:#1266c8;font-size:14px;font-weight:600}
+.shelf-result p{font-size:15px;color:#51667f;line-height:1.75}
+.shelf-result p+p{margin-top:8px}
+.shelf-result dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 14px;margin:26px 0;padding:25px 0;border-block:1px solid #dce9f7}
+.shelf-result dt{color:#3b536e;font-size:14px;line-height:1.6}
+.shelf-result dd{margin:4px 0 0;font-size:clamp(28px,3.3vw,46px);font-weight:650;line-height:1.22;color:#075fc8;letter-spacing:-.04em}
+.shelf-result small{font-size:16px;font-weight:500;letter-spacing:0}
+.shelf-result .method{margin:14px 0 0}
+.shelf-table{overflow:auto;margin:20px 0}
+.shelf-table table{border-collapse:collapse;width:100%;color:#263e59;font-size:14px}
+.shelf-table th,.shelf-table td{font-weight:500;text-align:right;padding:10px 4px;border-bottom:1px solid #dce9f7;white-space:nowrap}
+.shelf-table th:first-child{text-align:left}
+@media(max-width:800px){.shelf-result dl{grid-template-columns:repeat(2,minmax(0,1fr))}.shelf-result dt{font-size:13px}.shelf-result p{font-size:14px}.shelf-result{margin:24px 0 34px}.bench .history-head h3{margin-bottom:18px}.shelf-table table{font-size:12px}}
+
 .traffic{margin-top:17px;width:fit-content;display:flex;gap:7px;align-items:center;color:#345271;font-size:14px}
 .traffic svg{width:16px;height:16px}
 .traffic b{width:1px;height:13px;background:#7290ae66;margin:0 8px}
