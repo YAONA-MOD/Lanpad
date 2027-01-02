@@ -45,7 +45,7 @@ bool resizeAtRest = false;
 static constexpr float quickCanvas = 1184.f;
 bool attached96 = false;
 Motion searchFocus96;
-notch::Shape startShape96{0, 50, 12, 7.68f, 4.32f, 0};
+notch::Shape startShape96{0, 50, 12, 6, 0};
 static constexpr float quickTop = 58;
 Box attachedField() const {
     auto box = spotBox();
@@ -82,10 +82,10 @@ notch::Shape searchShape96(Box box, float v) const {
     auto start = !opening.to && island ? island->shape(playing::clock()) : startShape96;
     float half = min(568.f, lerp(start.half * factor, (box.right - box.left) * .5f, u + .25f * u * (1 - u)) +
                                 max(0.f, v - 1) * 85);
-    float h = lerp(start.height * factor, box.bottom - quickTop, u - .26f * u * (1 - u)) + max(0.f, v - 1) * 94;
-    float shoulder = min(h * .36f, lerp(start.shoulder * factor, notch::Layout::shoulder, u));
-    auto radius = min(h - shoulder, lerp(start.radius * factor, notch::Layout::corner, u));
-    return {quickCanvas * .5f, half, h, radius, shoulder, u};
+    float h =
+        lerp(start.bodyHeight() * factor, box.bottom - quickTop, u - .26f * u * (1 - u)) + max(0.f, v - 1) * 94;
+    auto radius = min({h * .5f, half, lerp(start.radius * factor, notch::Layout::corner, u)});
+    return {quickCanvas * .5f, half, h, radius, u};
 }
 void attachedLens96(const notch::Shape &b) {
     auto &lens = r.liquid;
@@ -96,30 +96,10 @@ void attachedLens96(const notch::Shape &b) {
         surface = {};
         lens.allocate(r.dc.Get(), surface, width, height);
     }
-    array<float, 24> params = {b.cx,
-                               b.half,
-                               b.height,
-                               b.radius,
-                               b.shoulder,
-                               density,
-                               b.open,
-                               .84f,
-                               pointed.x - r.W / 2 + quickCanvas / 2,
-                               pointed.y - quickTop,
-                               .38f,
-                               .085f,
-                               0,
-                               0,
-                               0,
-                               1,
-                               .21f,
-                               .48f,
-                               .80f,
-                               0,
-                               .27f,
-                               .27f,
-                               .52f,
-                               0};
+    array<float, 24> params{b.cx, b.half, b.bodyHeight(), b.radius, 0, density};
+    params[16] = .21f;
+    params[17] = .48f;
+    params[18] = .80f;
     lens.finish();
     lens.render(surface, params, -2);
     lens.finish();

@@ -97,9 +97,11 @@ void add90(Keys &keys) {
         {802, L"图片转WebP"},   {802, L"批量重命名"},     {802, L"压缩为ZIP"},
         {803, L"专注计时"},     {866, L"颜色选择器"},     {867, L"截图"},
         {868, L"计算器"},       {807, L"上岛内容"},       {807, L"微信消息提醒"},
+        {807, L"系统通知上岛"}, {807, L"蓝牙电量与 AirPods"}, {807, L"降噪与聆听模式"},
+        {807, L"AirPods 增强"},
         {808, L"桌面模式"},     {809, L"音乐与歌词"}};
     for (auto &[id, title] : actions) {
-        if (id == 807 && q == L"微信")
+        if (id == 807 && (q == L"微信" || q == L"蓝牙" || q == L"系统" || q == L"通知"))
             continue;
         if (id == 867 && query.front() == L'>')
             continue;
@@ -115,6 +117,11 @@ void add90(Keys &keys) {
     }
 }
 void action90(int id) {
+    if (id == 911) {
+        if (!test)
+            airsetup::manage();
+        return;
+    }
     if (id >= 900 && id <= 910) {
         changeMusic(id);
         return;

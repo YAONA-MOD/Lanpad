@@ -43,6 +43,30 @@ void readLyrics() {
     applyLyrics(move(parsed), at, true);
 }
 void click(Hit target, double at) {
+    if (airClick(target, at))
+        return;
+    if (target == OpenBluetooth) {
+        if (noticeHit(at) == OpenBluetooth) {
+            if (shownDevice.product) {
+                openAir(shownDevice, at);
+                return;
+            }
+            retireAlert(at);
+            if (INT_PTR(ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr, nullptr,
+                                      SW_SHOWNORMAL)) <= 32)
+                flash({0xe7ba, L"未能打开蓝牙设置", L""}, at, Feedback::Error);
+        }
+        return;
+    }
+    if (target == OpenNotifications) {
+        if (noticeHit(at) == OpenNotifications) {
+            retireAlert(at);
+            if (INT_PTR(ShellExecuteW(nullptr, L"open", L"ms-actioncenter:", nullptr, nullptr,
+                                      SW_SHOWNORMAL)) <= 32)
+                flash({0xe7ba, L"未能打开通知中心", L""}, at, Feedback::Error);
+        }
+        return;
+    }
     if (target == OpenWeChat) {
         if (noticeHit(at) == OpenWeChat) {
             auto destination = chatTarget;
@@ -103,6 +127,8 @@ void pointerDown(P p, double at) {
     pressedMeeting = upcomingIndex;
     pressedDay = agenda.selected;
     pressedEntry = down >= Row0 && down <= Row5 ? agenda.at((down - Row0) / 2) : -1;
+    if (hot >= AirClose)
+        airPressed = airState;
     pressedAlert = alertSerial;
     if (window)
         SetCapture(window);
@@ -118,8 +144,8 @@ void pointerUp(P p, double at) {
     auto button = down;
     if (dragging())
         dragTime = seekAt(p.x);
-    bool sameItem = true;
-    if (down == OpenWeChat)
+    bool sameItem = down < AirClose || airPressed == airState;
+    if (down == OpenWeChat || down == OpenNotifications || down == OpenBluetooth)
         sameItem = pressedAlert == alertSerial;
     if (down >= Row0 && down <= Row5)
         sameItem = pressedDay == agenda.selected && pressedEntry == agenda.at((down - Row0) / 2);
@@ -167,24 +193,33 @@ void createSurface(bool cpu = false, ID3D11Device *shared = nullptr, bool softwa
     renderer = move(device);
     // Keep this popup alpha-only. A DWM system backdrop paints the entire
     // fixed host rectangle, including pixels outside the input region.
-    // Only the premultiplied island shader should add glass here.
+    // The island shader and task pill own their antialiased edges.
 }
 void updateRegion(double at, bool force = false) {
     auto b = shape(at);
     auto badge = satellite(at);
-    if (!force && badge.open == lastBadge.open && badge.cx == lastBadge.cx && badge.half == lastBadge.half &&
-        badge.height == lastBadge.height && badge.inset == lastBadge.inset && last.half == b.half &&
-        last.height == b.height && last.radius == b.radius && last.shoulder == b.shoulder)
+    auto dot = bell(at);
+    if (!force && dot.half == lastBell.half && dot.cx == lastBell.cx && badge.open == lastBadge.open &&
+        badge.cx == lastBadge.cx && badge.half == lastBadge.half && badge.height == lastBadge.height &&
+        badge.inset == lastBadge.inset && last.half == b.half && last.height == b.height &&
+        last.tray == b.tray && last.radius == b.radius)
         return;
     HRGN region = b.joinedRegion(scale, badge);
     if (!region)
         return;
+    if (dot.open > 0) {
+        if (auto extra = dot.region(scale)) {
+            CombineRgn(region, region, extra, RGN_OR);
+            DeleteObject(extra);
+        }
+    }
     if (!SetWindowRgn(window, region, FALSE)) {
         DeleteObject(region);
         return;
     }
     last = b;
     lastBadge = badge;
+    lastBell = dot;
 }
 void dock() {
     auto mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
@@ -251,7 +286,10 @@ void visibility(bool isLauncher, bool less) {
     if (show == visible)
         return;
     visible = show;
+    watchWindows(show);
     if (!visible) {
+        endAirSession();
+        airView.set(0);
         if (grip)
             ShowWindow(grip, SW_HIDE);
         ShowWindow(window, SW_HIDE);
@@ -269,8 +307,8 @@ void visibility(bool isLauncher, bool less) {
         reveal.set(0);
         hover.set(0);
         peek.set(0);
-        lightX.set(cx);
-        lightY.set(0);
+        pointerX = cx;
+        headerTools.set(0);
         press.set(0);
         seekLift.set(0);
         KillTimer(window, 2);
@@ -332,6 +370,8 @@ bool pump(bool showing, bool less, ID3D11Device *shared = nullptr, bool software
         }
         ShowWindow(window, SW_HIDE);
         visible = false;
+        watchWindows(false);
+        endAirSession();
         paused = true;
         if (source)
             source->display(false, false);
@@ -357,8 +397,21 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         if (visible)
             eventVolume(unsigned(w), !!l, at);
         return 0;
+    case listening::Changed:
+        if (airView.to && airChannel) {
+            applyAirState(airChannel->read(), at);
+        }
+        return 0;
+    case headset::Changed:
+        if (batteryMonitor)
+            batteryUpdate(batteryMonitor->read(), at);
+        return 0;
+    case notices::Changed:
+        receiveNotifications(at);
+        return 0;
     case playing::Quiet:
-        if (w && chatTarget.window)
+        watchWindows(!w);
+        if (w && (chatTarget.window || feedback == Feedback::WindowsNotice || feedback == Feedback::Accessory))
             retireAlert(at);
         if (visible)
             flash({0xe708, w ? L"已开启勿扰" : L"已关闭勿扰", L""}, at, Feedback::Input);
@@ -368,6 +421,8 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
             powerEvent(*reinterpret_cast<POWERBROADCAST_SETTING *>(l), at);
         return TRUE;
     case WM_MOUSEWHEEL:
+        if (airView.to)
+            return 0;
         if (flow.to && !calendar() && !taskTab && lyricsOpen.to && !lyrics.empty() && !hasClock()) {
             lyricIndex =
                 clamp(lyricIndex + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), 0, int(lyrics.size()) - 1);
@@ -449,7 +504,16 @@ LRESULT event(UINT msg, WPARAM w, LPARAM l) {
         pointerUp(p, at);
         return 0;
     case WM_RBUTTONUP:
-        if (track.available && hot == Words)
+        if (airView.to) {
+            airClick(AirClose, at);
+            return 0;
+        }
+        if (hit(p, at) == OpenNotifications)
+            retireAlert(at);
+        else if (options[Options::Bluetooth] &&
+                 (hit(p, at) == OpenBluetooth || hot == Output || (!flow.to && hit(p, at) == Body)))
+            inspectBattery(at);
+        else if (track.available && hot == Words)
             readLyrics();
         return 0;
     case WM_CAPTURECHANGED:
@@ -504,6 +568,9 @@ bool create(bool useMedia = true) {
     return true;
 }
 ~Island() {
+    endAirSession();
+    watchWindows(false);
+    watchBatteries(false, playing::clock());
     stopLookup();
     wechat.listen(nullptr, false);
     if (window)

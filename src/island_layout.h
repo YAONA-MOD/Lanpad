@@ -1,24 +1,28 @@
 #pragma once
 
 namespace notch {
-// All sizes are DIPs. The outline has a pair of outward shoulders above the
-// vertical sides. Insets are measured from the sides, not from the shoulders.
+// Logical desktop units. Use one inset for all four edges. The inner
+// curves are concentric with the surrounding capsule.
 struct Layout {
-    static constexpr float width = 382, inset = 20, corner = 36, shoulder = 20;
+    static constexpr float width = 382, inset = 16, corner = 32;
     static constexpr float inner = width - 2 * inset, half = inner / 2;
     static constexpr float bandRadius = corner - inset, bandHeight = bandRadius * 2;
     static constexpr float gap = 8, extra = gap + bandHeight;
-    static constexpr float art = 62, smallArt = 24, smallInset = 7;
-    static constexpr float compactHeight = smallArt + 2 * smallInset;
+    static constexpr float art = 48, smallArt = 25, smallInset = 6;
+    static constexpr float compactHeight = smallArt + 2 * smallInset, pairedWidth = 82, wordsWidth = 266;
     static constexpr float headerY = inset + art / 2, navY = inset + bandRadius;
-    static constexpr float progressY = inset + art + 18, timeY = progressY + 14;
-    static constexpr float transportY = timeY + 42, controlSide = 44;
-    static constexpr float playerHeight = transportY + controlSide / 2 + inset;
-    static constexpr float lyricExtra = 70, lyricY = playerHeight - inset + 38;
+    static constexpr float progressY = inset + art + 10, timeY = progressY + 16;
+    static constexpr float transportY = timeY + 32, controlSide = 44;
+    // The glyphs occupy a 28-unit band. Their invisible 44-unit mouse
+    // targets may extend into the free margin, never the neighboring island.
+    static constexpr float iconSide = 28;
+    static constexpr float playerHeight = transportY + iconSide / 2 + inset, timelineSpace = 30;
+    static constexpr float lyricY = headerY;
+    static_assert(playerHeight <= 160 && bandRadius == 16);
     static constexpr float dayTop = inset + bandHeight + 4, dayHeight = 48;
     static constexpr float listTop = dayTop + dayHeight + 6, dayRow = 32;
     static constexpr float tasksTop = inset + bandHeight + gap, taskRow = 40, tallTask = 60;
-    static constexpr float activityHeight = 42, alertHeight = 46;
+    static constexpr float activityHeight = compactHeight, alertHeight = compactHeight;
     static constexpr float meterWidth = 208, activityWidth = 172;
     static constexpr float searchHeight = 44;
     // The diagonal resize mark sits halfway between the two corner arcs.
@@ -65,19 +69,25 @@ struct Layout {
     static Box bottomBand(float x1, float x2, float bottom) {
         return RectF(x1, bottom - inset - bandHeight, x2, bottom - inset);
     }
-    Box footer(float height) const { return bottomBand(left(), right(), height); }
+    Box footer(float height) const {
+        return RectF(left(), height - bandHeight, right(), height);
+    }
     Box control(int i) const {
-        float x = center + i * (half - controlSide / 2) / 2;
+        float x = center + i * (half - iconSide / 2) / 2;
         return centered(x, transportY, controlSide, controlSide);
     }
-    Box transport() const { return centered(center, transportY, inner, controlSide); }
-    Box progress() const { return centered(center, progressY, inner, 24); }
+    Box transport() const {
+        return centered(center, transportY, inner, iconSide);
+    }
+    Box progress() const {
+        return centered(center, progressY + 2, inner, 24);
+    }
     Box seekPreview(float x, double seconds) const {
         // Fit below the scrubber between the timestamps. Above the track a
         // bubble can hide a long artist name or the lower edge of the cover.
         float w = seconds >= 36000 ? 76.f : seconds >= 3600 ? 66.f : 58.f;
         float safe = 70 + gap + w * .5f;
-        return centered(clamp(x, left() + safe, right() - safe), timeY + 3, w, 20);
+        return centered(clamp(x, left() + safe, right() - safe), timeY, w, 18);
     }
     Box cover() const { return RectF(left(), inset, left() + art, inset + art); }
     static Box search(Box box) {

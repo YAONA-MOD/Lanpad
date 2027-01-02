@@ -4,13 +4,18 @@ void compactInfo(Renderer &r, const Status &s, float alpha, Box area, bool meter
                  bool privateMeeting = false) {
     if (alpha < .002f || !s.icon)
         return;
+    if (&s == &alert && feedback == Feedback::Accessory) {
+        paintBattery(r, area, alpha);
+        return;
+    }
     float y = Layout::rowY(area);
     float margin = (area.bottom - area.top - 20) * .5f;
     float left = area.left + margin, right = area.right - margin;
     r.symbol(s.icon, left + 10, y, meter ? 18 : 16, alpha, s.tint);
-    if (&s == &alert && feedback == Feedback::WeChat) {
+    if (&s == &alert && (feedback == Feedback::WeChat || feedback == Feedback::WindowsNotice)) {
         r.caption(s.title, left + 28, y, max(1.f, right - left - 48), 14, alpha, 520, 0xffffff, -1);
-        r.symbol(0xe76c, right - 9, y, 11, alpha * (hot == OpenWeChat ? 1.f : .68f));
+        r.symbol(0xe76c, right - 9, y, 11,
+                 alpha * (hot == OpenWeChat || hot == OpenNotifications ? 1.f : .68f));
         return;
     }
     if (meter) {
@@ -187,7 +192,7 @@ void paintTasks(Renderer &r, float a, double at) {
     if (taskCount > 1)
         r.caption(to_wstring(taskCount) + L" 项", head.left + 65, Layout::navY, 75, 13,
                   .7f * a * (1 - note), 500, 0xffffff, -1);
-    if (hot == OpenWeChat && chatTarget.window)
+    if ((hot == OpenWeChat && chatTarget.window) || hot == OpenNotifications)
         r.roundBox(head, Layout::bandRadius, 0xffffff, a * note * .1f);
     compactInfo(r, alert, a * note, head, levelOnly(), at);
     panelNav(r, true, a, at);
@@ -222,7 +227,7 @@ void paintTasks(Renderer &r, float a, double at) {
     }
 }
 void paintActivity(Renderer &r, const Shape &b, const Shape &second, double at) {
-    float u = b.open, m = clamp1(media.value(at)), notice = shapedAlert(at);
+    float u = b.open, m = clamp1(media.value(at)), notice = sideNotice() ? 0.f : shapedAlert(at);
     float a = live(at), bar = banner(at);
     if (second.open > .47f && active.icon) {
         float show = smooth((second.open - .47f) / .42f);
@@ -243,6 +248,15 @@ void paintActivity(Renderer &r, const Shape &b, const Shape &second, double at) 
         r.resolveSoft(RectF(x - second.half + 2, second.inset + 1, x + second.half - 2,
                             second.inset + second.height - 1));
     }
+    auto dot = bell(at);
+    if (dot.radius > 0) {
+        float y = dot.inset + dot.radius;
+        r.circle(dot.cx, y, dot.radius, 1.f, 0, 0x000000);
+        r.circle(dot.cx, y, dot.radius, .32f, .8f / r.unit, alert.tint);
+        if (dot.open > .6f)
+            r.symbol(alert.icon, dot.cx, y, 16, smooth((dot.open - .6f) / .4f),
+                     hot == OpenNotifications ? 0xffffff : alert.tint);
+    }
     float noticeFade = smooth((notice - .48f) / .52f);
     auto compact = centered(cx, b.height * .5f, b.half * 2, min(b.height, Layout::alertHeight));
     if (noticeFade > .002f) {
@@ -259,19 +273,22 @@ void paintActivity(Renderer &r, const Shape &b, const Shape &second, double at) 
     auto hideTitle = [&](const Status &item) {
         return item.icon == 0xe787 && !options[Options::ShowTitle];
     };
-    float compactAlpha = smooth((a - .65f) / .35f) * (1 - smooth(3 * m)) *
-                         (1 - smooth(u * 3)) * (1 - smooth(bar * 2));
+    float compactAlpha = smooth((a - .65f) / .35f) * (1 - smooth(3 * m)) * (1 - smooth(u * 3)) *
+                         (1 - smooth((sideNotice() ? 0.f : bar) * 2));
     compactInfo(r, active, compactAlpha, compact, false, at, hideTitle(active));
+    auto band = b.trayBox();
+    if (b.tray > .001f) {
+        r.roundBox(band, Layout::bandRadius * b.tray, 0x000000, clamp1(b.tray * 2));
+        r.roundBox(band, Layout::bandRadius * b.tray, active.icon ? active.tint : alert.tint, .24f * b.tray,
+                   1.f / r.unit);
+    }
     float ft = footerOpacity(b, at);
     if (ft <= .001f)
         return;
     a = footerTask(at);
     float reminder = sameReminder() ? smooth(bar) : 0.f;
     bar = footerNotice(at);
-    auto band = layout.footer(b.height);
     float y = Layout::rowY(band), both = smooth(a) * smooth(bar);
-    r.roundBox(band, Layout::bandRadius, 0xffffff, .075f * ft);
-    r.roundBox(band, Layout::bandRadius, 0xffffff, .072f * ft, .7f);
     auto cell = band;
     cell.right -= Layout::half * both;
     if (hot == Badge && taskCount)
@@ -290,7 +307,7 @@ void paintActivity(Renderer &r, const Shape &b, const Shape &second, double at) 
     r.resolveSoft(band);
     auto hint = band;
     hint.left += Layout::half * smooth(a);
-    if (hot == OpenWeChat && chatTarget.window)
+    if ((hot == OpenWeChat && chatTarget.window) || hot == OpenNotifications)
         r.roundBox(hint, Layout::bandRadius, 0xffffff, ft * bar * .1f);
     compactInfo(r, alert, ft * smooth((bar - .70f) / .30f), hint, levelOnly(), at);
 }

@@ -90,7 +90,9 @@ bool install(fs::path dir, bool check) {
     if (ec)
         return false;
     auto exe = dir / L"Lanpad.exe";
-    if (!installFile(202, dir / L"pypinyin-LICENSE.txt") || !installFile(201, exe))
+    if (!installFile(202, dir / L"pypinyin-LICENSE.txt") ||
+        !installFile(205, dir / L"LanpadAir-source.zip") ||
+        !installFile(201, exe))
         return false;
     if (check)
         return true;
@@ -114,7 +116,7 @@ namespace ui {
 using namespace Gdiplus;
 constexpr int W = 580, H = 442;
 constexpr wchar_t title[] = L"岚 · 启动台安装程序";
-constexpr wchar_t version[] = L"10.1.0";
+constexpr wchar_t version[] = L"10.2.0";
 fs::path dir, initial;
 float scale = 1;
 HWND mainWindow, chooseBtn, primary, secondary;

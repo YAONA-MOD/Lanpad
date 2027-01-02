@@ -6,7 +6,7 @@ Status lastTask;
 wstring priorValue;
 Motion alertMotion, levelMotion, activityMotion, agendaMotion, dayMotion, alertSize;
 Motion taskView, taskExtent, taskRowSize, agendaExtent, visibleMeeting;
-enum class Feedback { Meter, Input, Device, Power, Result, WeChat, Reminder, Error };
+enum class Feedback { Meter, Input, Device, Power, Result, WindowsNotice, Accessory, WeChat, Reminder, Error };
 Feedback feedback = Feedback::Result;
 WeChatSignal wechat;
 WeChatSignal::Target chatTarget;
@@ -64,22 +64,20 @@ float footer(double at) const {
     return max(footerTask(at), footerNotice(at)) * (1 - clamp1(taskView.value(at)));
 }
 float contentHeight(double at) const {
-    float player = Layout::playerHeight + Layout::lyricExtra * clamp1(lyricsOpen.value(at));
-    return lerp(lerp(player, agendaExtent.value(at), calendarAmount(at)),
-                taskExtent.value(at), clamp1(taskView.value(at)));
+    float player = Layout::playerHeight - missingTime(at) * Layout::timelineSpace;
+    float base = lerp(lerp(player, agendaExtent.value(at), calendarAmount(at)), taskExtent.value(at),
+                      clamp1(taskView.value(at)));
+    return lerp(base, Layout::playerHeight, clamp1(airView.value(at)));
 }
-float footerOpacity(const Shape &b, double at) const {
-    // A notification can retract while the calendar is opening. Require room
-    // below the last row, even when the two springs have opposite velocities.
-    float spare = b.height - contentHeight(at);
-    return smooth((spare - Layout::bandHeight) / Layout::gap) *
-           smooth((footer(at) - .46f) / .54f) * smooth((b.open - .82f) / .18f);
+float footerOpacity(const Shape &b, double) const {
+    return smooth((b.tray - .7f) / .3f);
 }
 float calendarAmount(double at) const {
     return 1 - smooth(clamp1(media.value(at))) * (1 - clamp1(agendaMotion.value(at)));
 }
 bool flash(Status note, double at, Feedback kind = Feedback::Result) {
     if (!note.icon || dialog || (window && !visible) ||
+        (kind == Feedback::WindowsNotice && !options[Options::Notifications]) ||
         (kind == Feedback::WeChat && !options[Options::WeChat]) ||
         (kind == Feedback::Meter && !options[Options::Levels]) ||
         ((kind == Feedback::Device || kind == Feedback::Power || kind == Feedback::Input) &&
@@ -87,8 +85,9 @@ bool flash(Status note, double at, Feedback kind = Feedback::Result) {
         return false;
     // Coalesce repeated callbacks. A key repeat must not hide a meeting reminder
     // or a failure that still requires attention.
-    if (alertUntil > at && ((feedback == kind && kind != Feedback::WeChat && note == alert) ||
-                            (feedback >= Feedback::WeChat && kind < feedback)))
+    if (alertUntil > at &&
+        ((feedback == kind && kind != Feedback::WeChat && kind != Feedback::Accessory && note == alert) ||
+         (feedback >= Feedback::Accessory && kind < feedback)))
         return false;
     ++alertSerial;
     chatTarget = {};
@@ -104,9 +103,14 @@ bool flash(Status note, double at, Feedback kind = Feedback::Result) {
     alert = move(note);
     alertUntil = at + (levelOnly() || kind == Feedback::Input ? 1.15 : kind == Feedback::WeChat ? 3.5 :
                        kind == Feedback::Result ? 1.65 : 2.05);
-    float width = levelOnly() ? Layout::meterWidth : kind == Feedback::WeChat ? Layout::activityWidth :
-                  clamp(58.f + min(12.f, float(alert.title.size())) * 14 +
-                        (alert.value.empty() ? 0.f : 60.f), 134.f, 286.f);
+    float width =
+        kind == Feedback::Accessory       ? Layout::inner
+        : kind == Feedback::WindowsNotice ? clamp(68.f + float(alert.title.size()) * 14, 158.f, 280.f)
+        : levelOnly()                     ? Layout::meterWidth
+        : kind == Feedback::WeChat
+            ? Layout::activityWidth
+            : clamp(58.f + min(12.f, float(alert.title.size())) * 14 + (alert.value.empty() ? 0.f : 60.f),
+                    134.f, 286.f);
     if (!alertMotion.to)
         alertSize.set(width);
     else
@@ -118,9 +122,13 @@ bool flash(Status note, double at, Feedback kind = Feedback::Result) {
 }
 void retireAlert(double at) {
     alertUntil = 0;
+    windowBatch = {};
     chatTarget = {};
     go(alertMotion, 0, at, .285f, 3);
 }
+#include "island_alerts.inl"
+#include "island_bluetooth.inl"
+#include "island_airpods.inl"
 void chatSignal(WeChatSignal::Target target, DWORD foreground, double at) {
     if (!options[Options::WeChat] || !visible || dialog || (source && source->notificationsMuted()) ||
         !wechat.accept(target, foreground, at))
@@ -149,10 +157,22 @@ void onShellEvent(WPARAM event, HWND h, double at) {
     }
 }
 Hit noticeHit(double at) const {
-    return chatTarget.window && options[Options::WeChat] && alertUntil > at && banner(at) > .93f
-           ? OpenWeChat : Notice;
+    if (alertUntil <= at || banner(at) <= .93f)
+        return Notice;
+    if (feedback == Feedback::Accessory && options[Options::Bluetooth])
+        return OpenBluetooth;
+    if (feedback == Feedback::WindowsNotice && options[Options::Notifications])
+        return OpenNotifications;
+    return chatTarget.window && options[Options::WeChat] ? OpenWeChat : Notice;
 }
 void configureSignals(double at) {
+    if (!options[Options::Notifications]) {
+        notificationStatus = notices::Access::Allowed;
+        if (feedback == Feedback::WindowsNotice)
+            retireAlert(at);
+    }
+    watchWindows(true);
+    watchBatteries(true, at);
     wechat.listen(window, options[Options::WeChat]);
     if (!options[Options::WeChat] && chatTarget.window)
         retireAlert(at);
@@ -390,13 +410,14 @@ Shape satellite(double at) const {
     float bloom = smooth(t / .58f), detached = smooth((t - .62f) / .32f);
     float settle = smooth((t - .72f) / .14f) * (1 - smooth((t - .86f) / .14f));
     float gap = -26 + 32 * smooth(t / .63f) + 4 * detached + 1.75f * settle;
-    float rail = lerp(Layout::compactHeight, Layout::alertHeight, levelOnly() ? 0.f : shapedAlert(at));
+    float rail =
+        lerp(Layout::compactHeight, Layout::alertHeight, levelOnly() || sideNotice() ? 0.f : shapedAlert(at));
     float cy = min(b.height, rail) * .5f;
-    float r = min(cy - 1.5f, 17 * bloom + .55f * settle);
+    float r = min(cy, Layout::compactHeight * .5f * bloom + .55f * settle);
     float readout = clamp1(peek.value(at)) * detached;
     float half = r + bloom * 3.5f * (1 - detached) + 22.f * readout;
     float neck = 15.f * bloom * smooth((10 - gap) / 2.5f);
-    return {cx + b.half + gap + half, half, 2 * r, r, 0, t, cy - r, neck};
+    return {cx + b.half + gap + half, half, 2 * r, r, t, cy - r, neck};
 }
 Hit panelHit(P p, double at) const {
     if (Layout::contains(layout.nav(0), p, Layout::bandRadius))
@@ -435,6 +456,8 @@ Hit panelHit(P p, double at) const {
     return Body;
 }
 void showTasks(double at) {
+    if (airView.to)
+        closeAir(at);
     if (!taskCount)
         return;
     // The cursor may stay still while the old controls move out from under it.

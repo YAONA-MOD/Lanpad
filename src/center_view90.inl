@@ -105,31 +105,43 @@ if (hub == 30) {
     caption(L"右键歌词按钮选择本地 LRC。没有时间进度时，可用滚轮浏览歌词。", 620);
     caption(L"本地歌词优先。歌曲不匹配或网络不可用时，仍可使用播放控制。", 649);
 } else if (hub == 37) {
-    caption(islandOn90 ? L"只控制顶部显示。关闭某项会隐藏它，后台任务继续运行。"
-                       : L"灵动岛已关闭。可先选择内容，再返回开启灵动岛。", 116);
-    const wchar_t *labels[] = {L"正在播放", L"文件进度", L"专注计时", L"会议提醒",
-                               L"音量和亮度", L"系统状态", L"在顶边显示会议标题", L"微信消息提醒"};
-    const wchar_t *notes[] = {
-        L"跟随正在播放的媒体，暂停后短暂保留控制。",
-        L"查看岚的更新下载、中转站压缩和图片转换进度。",
-        L"离开效率中心后，查看本轮专注剩余时间。",
-        L"提前 15 分钟显示，提前 5 分钟和开始时提醒。",
-        L"仅在数值改变时短暂显示，连续调节合并为一条。",
-        L"短暂显示电源、音频输出、大写锁定和勿扰状态。",
-        L"关闭后，主动打开周历或活动列表才能看到标题。",
-        L"微信任务栏闪动时提醒，点击回微信。隐藏发信人和正文。"};
+    r.caption(islandOn90 ? L"选择顶部显示的活动和提醒" : L"选好内容后，返回开启灵动岛",
+              252, 110, 348, 15, a * .75f, 480, 0xffffff, -1);
+    auto enhance = centered(693, 110, 146, 32);
+    bool airHot = zone(911, enhance);
+    r.roundBox(enhance, 11, 0xffffff, a * (airHot ? .20f : .095f));
+    r.roundBox(enhance, 11, 0xffffff, a * (airHot ? .34f : .13f), .9f);
+    r.caption(L"AirPods 增强", 693, 110 + downAmount(911), 136, 15, a, 470);
+    const wchar_t *labels[] = {L"正在播放",     L"文件进度",          L"专注计时",           L"会议提醒",
+                               L"音量和亮度",   L"系统状态",          L"在顶边显示会议标题", L"微信消息提醒",
+                               L"Windows 通知", L"蓝牙电量与 AirPods"};
+    const wchar_t *notes[] = {L"跟随正在播放的媒体，暂停后短暂保留控制。",
+                              L"查看岚的更新下载、中转站压缩和图片转换进度。",
+                              L"离开效率中心后，查看本轮专注剩余时间。",
+                              L"提前 15 分钟显示，提前 5 分钟和开始时提醒。",
+                              L"仅在数值改变时短暂显示，连续调节合并为一条。",
+                              L"短暂显示电源、音频输出、大写锁定和勿扰状态。",
+                              L"关闭后，主动打开周历或活动列表才能看到标题。",
+                              L"微信闪动时只提示有新消息，点击回到微信。",
+                              noticePending ? L"正在等待 Windows 授权，再次点击可取消。"
+                              : island && islandOptions[notch::Options::Notifications] &&
+                                      island->notificationStatus != notices::Access::Allowed
+                                  ? L"通知访问不可用，请检查系统权限后重新开启。"
+                                  : L"仅提示应用名或条数，点击打开通知中心。微信单独设置。",
+                              L"右键查看电量，点 AirPods 电量卡可查看聆听模式。"};
     static_assert(size(labels) == notch::Options::Count && size(notes) == size(labels));
-    group(142, 248);
-    group(402, 248);
+    group(136, 204);
+    group(348, 154);
+    group(510, 154);
     for (int i = 0; i < notch::Options::Count; ++i) {
         int id = 870 + i;
-        float y = 176 + i * 60 + (i >= 4 ? 20 : 0);
-        auto target = centered(509, y, 514, 58);
+        float y = 163 + i * 50 + (i >= 4 ? 12 : 0) + (i >= 7 ? 12 : 0);
+        auto target = centered(509, y, 514, 48);
         bool hot = zone(id, target);
         if (hot)
             r.roundBox(target, 13, 0xffffff, .085f * a);
-        r.caption(labels[i], 265, y - 11, 409, 17, a, 520, 0xffffff, -1);
-        r.caption(notes[i], 265, y + 13, 409, 14, a * .73f, 420, 0xffffff, -1);
+        r.caption(labels[i], 265, y - 10, 409, 17, a, 520, 0xffffff, -1);
+        r.caption(notes[i], 265, y + 12, 409, 14, a * .73f, 420, 0xffffff, -1);
         toggleGlass(y, islandSwitch[i].value(t), hot);
     }
 } else if (hub == 34) {

@@ -42,6 +42,14 @@
 
 [分轮数据](tools/benchmarks.json) · [官网图表](https://lanpad.yhclai.cn/#performance)
 
+## [10.2.0 · 灵动岛提醒与 AirPods 增强](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.2.0)
+
+2027-01-02 · Windows x64 · 31.97 MiB
+
+统一灵动岛各状态的边距和点击区域，优化并行活动和短暂提醒的切换。新增可选的 Windows 通知、蓝牙连接和低电量提醒。AirPods 面板可查看左右耳和充电盒电量，兼容机型可调降噪、通透和自适应模式。增强服务默认关闭，首次启用需管理员授权，可能断开蓝牙或需要重启。保留原布局和配置。
+
+**实测** 本地模拟服务测试覆盖 24 次聆听模式切换，空闲 2 秒未发送控制指令。增强组件通过独立构建与资源校验。未使用真实耳机验证驱动接管、休眠恢复和各代兼容性。
+
 ## [10.1.0 · 灵动岛音乐与歌词](https://github.com/YAONA-MOD/Lanpad/releases/tag/v10.1.0)
 
 2027-01-02 · Windows x64 · 4.04 MiB

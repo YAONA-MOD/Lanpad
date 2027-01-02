@@ -22,7 +22,8 @@ void artwork(Renderer &r, Cover &art, float x, float y, float side, float alpha)
         vector<UINT32> pixels(size * size);
         for (unsigned line = 0; line < size; line++)
             for (unsigned k = 0; k < size; k++) {
-                float u = abs(k + .5f - size * .5f), v = abs(line + .5f - size * .5f), radius = size * .212f;
+                float u = abs(k + .5f - size * .5f), v = abs(line + .5f - size * .5f),
+                      radius = size * (Layout::bandRadius / Layout::art);
                 float dx = max(0.f, u + radius - size * .5f), dy = max(0.f, v + radius - size * .5f);
                 float fade = clamp1((radius - hypotf(dx, dy)) * .34f + .5f);
                 auto c = image.pixels[(line + (image.h - size) / 2) * image.w + k + (image.w - size) / 2];
@@ -36,18 +37,14 @@ void artwork(Renderer &r, Cover &art, float x, float y, float side, float alpha)
         art.texture = r.bitmap(size, size, pixels.data());
     }
     auto area = centered(x, y, side, side);
-    if (side > 36)
-        for (int i = 1; i <= 6; i++)
-            r.roundBox(centered(x, y + 2, side + i * 1.8f, side + i * 1.8f), side * .21f + i, 0,
-                       .034f * alpha);
     if (art.texture)
         r.dc->DrawBitmap(art.texture.Get(), &area, clamp1(alpha), D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
                          nullptr, nullptr);
     else {
-        r.gradient(area, side * .21f, 0x80bdfe, 0x4852aa, alpha, alpha, true);
+        r.gradient(area, side * (Layout::bandRadius / Layout::art), 0x80bdfe, 0x4852aa, alpha, alpha, true);
         r.symbol(0xe8d6, x, y, int(side * .48f), alpha);
     }
-    r.roundBox(area, side * .21f, 0xffffff, alpha * .22f, .78f);
+    r.roundBox(area, side * (Layout::bandRadius / Layout::art), 0xffffff, alpha * .16f, .62f);
 }
 void triangle(Renderer &r, float x, float y, float size, int facing, float alpha) {
     if (alpha <= .001f)
@@ -80,9 +77,9 @@ void control(Renderer &r, Hit item, float x, float y, float a, bool enabled, dou
         r.circle(x, y, (item == Toggle ? 19 : 17) * size, alpha * focus * (.105f + .085f * push));
     if (item == Toggle) {
         float pause = clamp1(play.value(at));
-        triangle(r, x + 1.65f * size, y, (1 - .25f * pause) * size * 22, 1, alpha * (1 - pause));
+        triangle(r, x + 1.65f * size, y, (1 - .25f * pause) * size * 24, 1, alpha * (1 - pause));
         for (int dx : {-1, 1})
-            r.roundBox(centered(x + dx * 5.5f * size, y, 6.75f * size, (16 + 6 * pause) * size), 2.06f,
+            r.roundBox(centered(x + dx * 5.5f * size, y, 6.75f * size, (17 + 7 * pause) * size), 2.06f,
                        0xffffff, alpha * pause);
     } else if (item == Previous || item == Next) {
         int sign = item == Next ? 1 : -1;
@@ -98,7 +95,7 @@ void control(Renderer &r, Hit item, float x, float y, float a, bool enabled, dou
                    1.2f, alpha);
         }
         if (!lyrics.empty())
-            r.circle(x, y + 15, 1.6f, alpha, 0, 0x98deff);
+            r.circle(x, y + 13, 1.4f, alpha, 0, 0x98deff);
     } else if (item == Output) {
         auto clip = RectF(x - 14, y - 15, x + 14, y + 1);
         r.dc->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
@@ -123,49 +120,19 @@ void paint(double at, Bitmap demo = {}) {
     auto &from = prior.photo ? prior : cover;
     auto &to = track.available ? cover : prior;
     auto mix = [&](float a, float z) { return lerp(a, z, cut); };
-    array<float, 24> params = {cx,
-                               b.half,
-                               b.height,
-                               b.radius,
-                               b.shoulder,
-                               r.unit,
-                               u,
-                               v,
-                               lightX.value(at),
-                               lightY.value(at),
-                               clamp1(hover.value(at)),
-                               .055f,
-                               0,
-                               0,
-                               0,
-                               1,
-                               mix(from.a[0], to.a[0]),
-                               mix(from.a[1], to.a[1]),
-                               mix(from.a[2], to.a[2]),
-                               0,
-                               mix(from.b[0], to.b[0]),
-                               mix(from.b[1], to.b[1]),
-                               mix(from.b[2], to.b[2]),
-                               0};
-    // Keep highlights linked to the artwork, leaving the controls on deep neutral glass.
+    // Only the hairline surrounding the opaque black surface takes on the
+    // activity tint. Keep the 24-float buffer shared with the launcher.
     float jobs = clamp1(taskView.value(at)) * smooth(u / .75f);
-    float replace = displayingMeter(at) ? 0.f : shapedAlert(at);
-    params[7] = lerp(.28f, .76f, v) * (1 - .48f * replace);
-    if (calendarAmount(at) > .001f) {
-        params[7] = lerp(params[7], .47f, calendarAmount(at));
-        for (int i = 0; i < 3; i++) {
-            params[16 + i] = lerp(params[16 + i], array{.19f, .55f, .87f}[i], calendarAmount(at));
-            params[20 + i] = lerp(params[20 + i], array{.25f, .23f, .55f}[i], calendarAmount(at));
-        }
+    float replace = sideNotice() ? 0.f : shapedAlert(at);
+    array<float, 24> params{cx, b.half, b.bodyHeight(), b.radius, 0, r.unit};
+    auto tintAt = [&](UINT rgb, int channel) { return float((rgb >> (16 - 8 * channel)) & 255) / 255; };
+    for (int i = 0; i < 3; i++) {
+        float base = mix(from.a[i], to.a[i]);
+        float accent = lerp(base, tintAt(0x8bd5ff, i), calendarAmount(at));
+        accent = lerp(accent, tintAt(active.tint, i), max(jobs, live(at) * (1 - v)));
+        params[16 + i] = lerp(accent, tintAt(alert.tint, i), replace);
     }
-    if (jobs > 0) {
-        params[7] = lerp(params[7], .47f, jobs);
-        for (int i = 0; i < 3; ++i) {
-            params[16 + i] = lerp(params[16 + i], array{.18f, .58f, .82f}[i], jobs);
-            params[20 + i] = lerp(params[20 + i], array{.23f, .34f, .52f}[i], jobs);
-        }
-    }
-    // 一次绘制玻璃和副岛。整个连接处共享法线、高光及边缘透明度。
+    // Rasterize the primary and secondary silhouettes together.
     auto second = satellite(at);
     if (second.open > 0) {
         params[12] = second.cx;
@@ -189,10 +156,11 @@ void paint(double at, Bitmap demo = {}) {
     float e = smooth(u);
     float phase = clamp1(reveal.value(at));
     float show = smooth((u - .39f) / .61f) * smooth(phase / .52f);
-    float song = smooth((v - .47f) / .53f) * (1 - smooth(replace * 1.6f)) *
+    float air = smooth(clamp1(airView.value(at)));
+    float song = (1 - air) * smooth((v - .47f) / .53f) * (1 - smooth(replace * 1.6f)) *
                  (1 - smooth(agendaMotion.value(at) * 1.47f)) * (1 - smooth(jobs * 1.47f));
     float songAlpha = show * song;
-    auto where = RectF(dx + 1, 0, cx + b.half - 1, b.height - 1);
+    auto where = RectF(dx + 1, 0, cx + b.half - 1, b.bodyHeight() - 1);
     auto peak = [](float t) {
         t = clamp1(t);
         float z = 4 * t * (1 - t);
@@ -211,22 +179,23 @@ void paint(double at, Bitmap demo = {}) {
                  {cx, headerOnly ? min(50.f, b.height * .5f) : b.height * .48f}, 1 - .055f * amount);
     }
     r.dc->PushAxisAlignedClip(where, D2D1_ANTIALIAS_MODE_ALIASED);
-    float more = clamp1(lyricsOpen.value(at)) * Layout::lyricExtra;
+    float reading = lyrics.empty() ? 0.f : smooth(clamp1(lyricsOpen.value(at)));
+    float tools = smooth(clamp1(headerTools.value(at)));
     if (v < 1) {
         r.roundBox(centered(cx, b.height * .5f, 27 + 10 * hover.value(at), 2.25f), 1.125f, 0xffffff,
                    (1 - e) * (1 - v) * .43f * (1 - footer(at)));
     }
     float panel = smooth((u - .65f) / .35f);
-    paintAgenda(r, panel * smooth((calendarAmount(at) - .32f) / .68f) * (1 - smooth(jobs * 1.6f)), at);
-    paintTasks(r, panel * smooth((jobs - .35f) / .65f), at);
+    paintAgenda(r, (1 - air) * panel * smooth((calendarAmount(at) - .32f) / .68f) * (1 - smooth(jobs * 1.6f)),
+                at);
+    paintTasks(r, (1 - air) * panel * smooth((jobs - .35f) / .65f), at);
     if (song > .001f) {
         float side = lerp(Layout::smallArt, Layout::art, e);
         float edge = lerp(Layout::smallInset, Layout::inset, e);
         float x = dx + edge + side * .5f, y = min(b.height / 2, edge + side * .5f);
         float labelX = x + side * .5f + 14; // Cover hover changes the image, never the text origin.
         float waveX = cx + b.half - edge - lerp(Layout::smallArt / 2, Layout::bandRadius, e);
-        float waveY = min(b.height - edge - Layout::smallArt / 2,
-                          edge + side - lerp(Layout::smallArt / 2, Layout::bandRadius, e));
+        float waveY = y;
         if (hot == CoverArt)
             side += 1.5f * emphasis.value(at);
         if (pressed == CoverArt)
@@ -243,8 +212,8 @@ void paint(double at, Bitmap demo = {}) {
             r.dc->PopAxisAlignedClip();
         auto tint = [&](int i) { return int((.64f + .36f * mix(from.a[i], to.a[i])) * 255); };
         UINT color = UINT(tint(0) * 65536 + tint(1) * 256 + tint(2));
-        float compactAlpha =
-            song * smooth((clamp1(compactWords.value(at)) - .72f) / .28f) * (1 - smooth(e * 3));
+        float compactAlpha = song * smooth((clamp1(compactWords.value(at)) - .72f) / .28f) *
+                             (1 - smooth(e * 3)) * smooth((b.half * 2 - 236) / 30) * (1 - smooth(live(at) * 3));
         if (compactAlpha > .001f) {
             if (lyricIndex < 0 || lyrics.empty() || lyrics[lyricIndex].second.empty())
                 r.caption(track.title, cx, y, 182, 13, compactAlpha * .85f, 520);
@@ -255,7 +224,7 @@ void paint(double at, Bitmap demo = {}) {
             float energy = clamp1(levels[j].value(at));
             float height = 3 + (track.playing && reduced ? float(j % 3) * 3.f : lerp(15.f, 21.f, e) * energy);
             r.roundBox(centered(waveX + 4.25f * (j - 2.5f), waveY, 2.75f, height), 1.375f, color,
-                       song * lerp(.52f, 1.f, clamp1(play.value(at))));
+                       song * (1 - smooth(tools * 1.6f)) * lerp(.52f, 1.f, clamp1(play.value(at))));
         }
         if (songAlpha > .001f) {
             // The cover and waveform already existed in the compact island.
@@ -265,31 +234,71 @@ void paint(double at, Bitmap demo = {}) {
                 r.soften(3.25f * (1 - show), RectF(0, 0, r.W, r.H), {cx, b.height * .48f}, 1 - .025f * (1 - show));
                 r.dc->PushAxisAlignedClip(where, D2D1_ANTIALIAS_MODE_ALIASED);
             }
-            float top = 8 * (1 - show);
+            float top = 5 * (1 - show);
+            float textRight = cx + b.half - edge - (tools > .01f ? 80.f : 44.f);
+            float headWidth = max(1.f, textRight - labelX);
+            float metadata = 1 - smooth(reading * 1.45f);
             float bubble = clamp1(toast.value(at));
+            wstring hint;
+            if (hot == Output)
+                hint = options[Options::Bluetooth] ? L"声音设置 · 右键查看蓝牙电量"
+                       : track.device.empty()      ? L"声音设置"
+                                                   : track.device;
+            else if (hot == Words || hot == CoverArt)
+                hint = lyrics.empty() ? (instrumental ? L"纯音乐 · 载入本地歌词" : L"载入本地 LRC 歌词")
+                       : !hasClock()  ? L"滚轮浏览 · 右键换歌词"
+                                      : L"点击切换歌词 · 右键换歌词";
+            // With no timeline, feedback occupies the secondary label instead
+            // of adding another row or covering the transport buttons.
+            wstring inlineHint;
+            if (missingTime(at) > .5f)
+                inlineHint = bubble > .01f ? tip : hint;
             auto labels = [&](const playing::Track &info, float shift, float alpha) {
                 float left = labelX + shift;
                 auto label = info.title.empty() ? sourceName(info.source) : info.title;
-                auto artist = info.artist.empty() ? sourceName(info.source) : info.artist;
-                float right = cx + b.half - edge;
-                r.caption(label, left, Layout::navY + 2 + top, max(1.f, right - 80 - left), 18, alpha,
-                          550, 0xffffff, -1);
-                r.caption(artist, left, Layout::headerY + 15 + top, max(1.f, right - 42 - left), 14,
-                          alpha * .72f, 450, 0xffffff, -1);
+                auto artist = info.title.empty()    ? (info.playing ? L"正在播放" : L"已暂停")
+                              : info.artist.empty() ? sourceName(info.source)
+                                                    : info.artist;
+                float baseline = Layout::headerY + top - 3 * reading;
+                r.caption(label, left, baseline - 11, headWidth, 18, alpha * metadata, 620, 0xffffff, -1);
+                r.caption(inlineHint.empty() ? artist : inlineHint, left, baseline + 12, headWidth, 14,
+                          alpha * metadata * .74f, 510, 0xffffff, -1);
             };
             if (cut < 1)
                 labels(old, -direction * cut * 13, songAlpha * (1 - smooth(cut / .78f)));
             labels(track, direction * (1 - cut) * 13, songAlpha * smooth((cut - .22f) / .78f));
+            if (reading > .01f && !lyrics.empty()) {
+                float fade = clamp1(lyricFade.value(at));
+                float alpha = songAlpha * smooth((reading - .32f) / .68f) * smooth((cut - .4f) / .6f);
+                float mid = labelX + headWidth * .5f;
+                float line = Layout::lyricY + top + 3 * (1 - fade);
+                bool activeLine = lyricIndex >= 0 && !lyrics[lyricIndex].second.empty();
+                wstring above = lyricIndex > 0 ? lyrics[lyricIndex - 1].second : track.title;
+                wstring below;
+                if (music.translation && lyricIndex >= 0 && lyricIndex < int(wordTiming.size()))
+                    below = wordTiming[lyricIndex].translation;
+                bool translated = !below.empty();
+                if (!translated && lyricIndex + 1 < int(lyrics.size()))
+                    below = lyrics[lyricIndex + 1].second;
+                r.caption(above, mid, line - 18, headWidth, 12, alpha * .55f, 500);
+                if (activeLine)
+                    paintLine(r, line, headWidth, 16, alpha * fade, color, at, mid);
+                else
+                    r.caption(L"♪", mid, line, headWidth, 15, alpha * .8f, 560, color);
+                r.caption(inlineHint.empty() ? below : inlineHint, mid, line + 18, headWidth, 12,
+                          alpha * (translated ? .82f : .55f), 500);
+            }
             if (headerOnly && r.soft.drawing) {
                 r.dc->PopAxisAlignedClip();
                 r.resolveSoft(RectF(where.left, 0, where.right, min(where.bottom, 96.f)));
                 r.dc->PushAxisAlignedClip(where, D2D1_ANTIALIAS_MODE_ALIASED);
             }
-            float nav = songAlpha * smooth((u - .78f) / .22f);
-            navigation(r, Calendar, layout.nav(1), 0xe787, nav, at);
-            navigation(r, Search, layout.nav(0), 0xe721, nav, at);
-            float row = songAlpha * smooth((u - .61f) / .39f) * smooth((b.height - 120) / 21) *
-                        smooth((phase - .14f) / .56f);
+            float nav = songAlpha * smooth((u - .78f) / .22f) * smooth((tools - .4f) / .6f);
+            navigation(r, Calendar, layout.nav(1, Layout::headerY), 0xe787, nav, at);
+            navigation(r, Search, layout.nav(0, Layout::headerY), 0xe721, nav, at);
+            float commands = songAlpha * smooth((u - .61f) / .39f) * smooth((b.bodyHeight() - 97) / 24) *
+                             smooth((phase - .14f) / .56f);
+            float row = commands * (1 - smooth(missingTime(at) * 2));
             bool timed = track.duration > 0;
             float thick = clamp1(seekLift.value(at)), scaleY = 1 + (1 - e) * .05f;
             float center = lineY * scaleY;
@@ -306,15 +315,15 @@ void paint(double at, Bitmap demo = {}) {
             float timeY = center + Layout::timeY - Layout::progressY;
             if (timed) {
                 double played = floor(elapsed(at));
-                r.caption(timestamp(played), cx - halfBar, timeY, 70, 12, row * .67f, 520, 0xffffff, -1);
-                r.caption(L"−" + timestamp(track.duration - played), cx + halfBar, timeY, 70, 12,
-                          row * .67f, 520, 0xffffff, 1);
-            } else if (hot != Output && hot != Words && hot != CoverArt)
+                r.caption(timestamp(played), cx - halfBar, timeY, 70, 13, row * .67f, 520, 0xffffff, -1);
+                r.caption(L"−" + timestamp(track.duration - played), cx + halfBar, timeY, 70, 13, row * .67f,
+                          520, 0xffffff, 1);
+            } else if (hint.empty() && bubble < .01f)
                 r.caption(track.fraction >= 0 ? to_wstring(int(round(track.fraction * 100))) + L"%"
                                               : L"未提供时长",
                           cx, timeY, 152, 12, row * .57f);
             if (timed && bubble < .01f && (dragging() || (hot == Progress && track.seek && thick > .08f))) {
-                double time = dragging() ? dragTime : seekAt(lightX.to);
+                double time = dragging() ? dragTime : seekAt(pointerX);
                 float previewX = cx - halfBar + full * float(time / track.duration);
                 float strength = row * (dragging() ? 1.f : thick);
                 auto bubbleBox = layout.seekPreview(previewX, time);
@@ -323,53 +332,25 @@ void paint(double at, Bitmap demo = {}) {
                 r.caption(timestamp(time), Layout::midX(bubbleBox), Layout::rowY(bubbleBox),
                           bubbleBox.right - bubbleBox.left - 4, 12, strength, 570);
             }
-            if (hot == Output && bubble < .01f) {
-                r.caption(track.device.empty() ? L"声音设置" : track.device, cx, timeY, 192, 12, row * .90f,
-                          480);
-            } else if ((hot == Words || hot == CoverArt) && bubble < .01f) {
-                r.caption(lyrics.empty() ? (instrumental ? L"纯音乐 · 载入本地歌词" : L"载入本地 LRC 歌词")
-                          : !hasClock()  ? L"滚轮浏览 · 右键换歌词"
-                                         : L"点击收起或展开 · 右键换歌词",
-                          cx, timeY, 185, 12, row * .83f);
-            }
+            if (!hint.empty() && bubble < .01f)
+                r.caption(hint, cx, timeY, 192, 12, row * .86f, 510);
             if (bubble > .001f) {
                 r.roundBox(centered(cx, timeY, 195, 22), 10, 0x070b19, row * bubble * .93f);
                 r.caption(tip, cx, timeY, 187, 12, row * bubble, 480);
             }
             float rise = smooth((u - .76f) / .24f) * smooth((phase - .32f) / .56f);
-            float iconsY =
-                min(controlY() + 6 * (1 - rise) + 13 * max(0.f, flow.value(at) - 1), b.height - 24);
-            float iconA = row * rise * smooth((iconsY - controlY() + 18) / 18);
-            r.roundBox(centered(cx, iconsY, Layout::inner, Layout::controlSide), Layout::bandRadius,
-                       0xffffff, iconA * .065f);
+            float iconsY = min(controlY(at) + 5 * (1 - rise), b.bodyHeight() - 24);
+            float iconA = commands * rise * smooth((iconsY - controlY(at) + 18) / 18);
             control(r, Toggle, Layout::midX(layout.control(0)), iconsY, iconA, track.toggle, at);
             control(r, Previous, Layout::midX(layout.control(-1)), iconsY, iconA, track.previous, at);
             control(r, Next, Layout::midX(layout.control(1)), iconsY, iconA, track.next, at);
             control(r, Words, Layout::midX(layout.control(-2)), iconsY, iconA, true, at);
             control(r, Output, Layout::midX(layout.control(2)), iconsY, iconA, true, at);
-            if (more > .1f && !lyrics.empty()) {
-                float fade = clamp1(lyricFade.value(at));
-                float a = row * smooth(more / Layout::lyricExtra);
-                float cueCenterY = Layout::lyricY + 4 * (1 - fade);
-                if (lyricIndex > 0)
-                    r.caption(lyrics[lyricIndex - 1].second, cx, cueCenterY - 21, Layout::inner, 12, a * .47f,
-                              450);
-                if (lyricIndex < 0)
-                    r.caption(L"♪", cx, cueCenterY, Layout::inner, 14, a * .85f, 520, color);
-                else
-                    paintLine(r, cueCenterY, Layout::inner, 15, a * fade, color, at);
-                if (music.translation && lyricIndex >= 0 && lyricIndex < int(wordTiming.size()) &&
-                    !wordTiming[lyricIndex].translation.empty())
-                    r.caption(wordTiming[lyricIndex].translation, cx, cueCenterY + 21, Layout::inner, 12,
-                              a * .80f, 450);
-                else if (lyricIndex + 1 < int(lyrics.size()))
-                    r.caption(lyrics[lyricIndex + 1].second, cx, cueCenterY + 21, Layout::inner, 12, a * .54f,
-                              450);
-            }
         }
     }
     r.dc->PopAxisAlignedClip();
     r.resolveSoft(where);
+    paintAir(r, air * smooth((u - .8f) / .2f), at);
     paintActivity(r, b, second, at);
     r.end(1);
     if (r.labels.size() > 58)

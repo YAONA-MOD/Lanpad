@@ -491,8 +491,14 @@ Box previewButton(Box b, int j) const {
         return centered(Chrome::midX(b) + (j - 1) * 110, b.bottom - 46, 102, 38);
     auto panel = previewSurface(b);
     constexpr float margin = 14, gap = notch::Layout::gap;
-    float width = (Chrome::w(panel) - 2 * margin - 2 * gap) / 3;
-    return centered(Chrome::midX(panel) + (j - 1) * (width + gap), panel.bottom - margin - 19, width, 38);
+    // Keep the outside edges exact even when the width is not divisible by three.
+    float left = panel.left + margin, right = panel.right - margin, bottom = panel.bottom - margin;
+    float side = roundf((right - left - 2 * gap) / 3);
+    if (j == 0)
+        return RectF(left, bottom - 38, left + side, bottom);
+    if (j == 2)
+        return RectF(right - side, bottom - 38, right, bottom);
+    return RectF(left + side + gap, bottom - 38, right - side - gap, bottom);
 }
 int previewButtonHit(Box b, P p) const {
     if (!attachedPreview())

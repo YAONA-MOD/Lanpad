@@ -59,6 +59,9 @@ static int verify(bool film) {
     if (!film) {
 #include "verify_island_activities.inl"
 #include "verify_music.inl"
+#include "verify_signals.inl"
+#include "verify_airpods.inl"
+#include "verify_air_transport.inl"
         auto cues =
             notch::parseLyrics("[offset:60]\r\n[00:12.83][01:44]first\r\n[00:02]second\n[00:60.50]bad\n");
         expect(cues.size() == 3 && abs(cues[0].first - 1.94) < .001 && cues[2].second == L"first",
@@ -99,13 +102,13 @@ static int verify(bool film) {
                 auto b = s.shape(3. + i * .005);
                 auto mask = b.region(dpi);
                 valid = valid && mask && PtInRegion(mask, int(x * dpi), 0) && !PtInRegion(mask, 0, 0) &&
-                        !PtInRegion(mask, int(x * dpi), int(ceilf(b.height * dpi))) &&
-                        b.half + b.shoulder < x && b.height < Island::canvasH;
+                        !PtInRegion(mask, int(x * dpi), int(ceilf(b.height * dpi))) && b.half < x &&
+                        b.radius <= b.height * .5f && b.height < Island::canvasH;
                 DeleteObject(mask);
             }
             expect(valid, "top anchor, input mask and overshoot fit at DPI");
         }
-        s.pointerDown({x, 103}, 4);
+        s.pointerDown({x, Island::lineY}, 4);
         s.movePointer({x + 500, 240}, 4.04);
         s.leave(4.05);
         s.tick(4.4);
@@ -113,27 +116,28 @@ static int verify(bool film) {
         s.pointerUp({x + 500, 240}, 4.5);
         expect(commands.calls == 1 && commands.action == playing::Action::Seek && commands.last == 244,
                "seek committed once");
-        s.pointerDown({x, 103}, 4.55);
+        s.pointerDown({x, Island::lineY}, 4.55);
         auto swapped = sample;
         swapped.track.revision = 2;
         s.receive(swapped, 4.58);
-        s.pointerUp({x, 103}, 4.62);
+        s.pointerUp({x, Island::lineY}, 4.62);
         expect(commands.calls == 1 && !s.dragging(), "stale seek rejected");
-        s.pointerDown({x, 163}, 5);
-        s.pointerUp({x, 163}, 5.1);
+        s.pointerDown({x, notch::Layout::transportY}, 5);
+        s.pointerUp({x, notch::Layout::transportY}, 5.1);
         expect(commands.calls == 2 && commands.action == playing::Action::Toggle, "play hit test");
         swapped.track.next = swapped.track.seek = false;
         s.receive(swapped, 5.2);
-        expect(s.hit({x + 65, 163}, 5.2) == Island::Body && s.hit({x, 103}, 5.2) == Island::Body,
+        expect(s.hit({x + 65, notch::Layout::transportY}, 5.2) == Island::Body &&
+                   s.hit({x, Island::lineY}, 5.2) == Island::Body,
                "unsupported controls not actionable");
         s.reduced = true;
         s.expand(false, 6);
         s.expand(true, 6.02);
-        expect(!s.animated(6.1) && s.shape(6.1).height == 198, "reduced motion");
+        expect(!s.animated(6.1) && s.shape(6.1).height == notch::Layout::playerHeight, "reduced motion");
         Island interrupted;
         interrupted.receive(sample, 0);
         interrupted.expand(true, 0);
-        interrupted.pointerDown({x, 103}, 1);
+        interrupted.pointerDown({x, Island::lineY}, 1);
         interrupted.leave(1.02);
         interrupted.receive(swapped, 1.05);
         interrupted.tick(1.31);
@@ -146,11 +150,12 @@ static int verify(bool film) {
         meter.receive(levelSample, 1);
         expect(!meter.interacting(1.02) && meter.animated(1.02), "audio meter can sleep between refreshes");
         meter.movePointer({x + 5, 2}, 1.25);
-        expect(meter.lightX.value(1.26) < x + 5 && meter.interacting(1.26),
-               "highlight smooths independently of input");
+        expect(meter.pointerX == x + 5 && meter.interacting(1.26),
+               "pointer coordinates stay exact during hover easing");
         Island events;
         events.eventVolume(68, false, 0);
-        expect(events.alert.value == L"68%" && events.levelMotion.to > .67f && events.shape(.5).height == 46,
+        expect(events.alert.value == L"68%" && events.levelMotion.to > .67f &&
+                   events.shape(.5).height == notch::Layout::alertHeight,
                "volume level and banner");
         events.eventVolume(68, false, 1);
         events.tick(2.1);
@@ -212,7 +217,7 @@ static int verify(bool film) {
             double t = 1.94 + i / 165.;
             overlap.tick(t);
             auto cap = overlap.shape(t);
-            if (overlap.footerOpacity(cap, t) > 0 && cap.height - 44 < 200)
+            if (overlap.footerOpacity(cap, t) > 0 && cap.trayBox().top < cap.bodyHeight())
                 separated = false;
         }
         expect(separated, "calendar and retreating volume never share the last row");
@@ -224,7 +229,7 @@ static int verify(bool film) {
         auto satellite = split.satellite(1.5);
         P badge{satellite.cx, 18};
         expect(split.hit(badge, 1.5) == Island::Badge &&
-                   split.hit({x + Island::compactWidth / 2 + 5, 18}, 1.5) == Island::Outside,
+                   split.hit({x + notch::Layout::pairedWidth / 2 + 5, 18}, 1.5) == Island::Outside,
                "satellite and gap hit testing");
         // 分裂和融合都要经过细颈，静止后的间隙必须完整穿透。
         for (float scale : {1.f, 1.25f, 1.5f, 1.75f, 2.f, 2.5f}) {
@@ -334,7 +339,7 @@ static int verify(bool film) {
         HRGN region = CreateRectRgn(0, 0, 0, 0);
         expect(GetWindowRgn(test.window, region) > 0 && PtInRegion(region, int(x * test.scale), 0) &&
                    !PtInRegion(region, 1, 1),
-               "native region clips shoulders");
+               "native region follows the rounded cap");
         DeleteObject(region);
         test.visibility(true, false);
         expect(!test.visible, "launcher hides popup");
@@ -386,30 +391,83 @@ static int verify(bool film) {
     };
     auto insets = [&](double at, const wchar_t *name) {
         auto b = s.shape(at);
-        auto key = RectF(s.layout.left(), notch::Layout::inset, s.layout.right(), b.height - notch::Layout::inset);
-        saveInsetGuide(r, dir / name, RectF(b.cx - b.half, 0, b.cx + b.half, b.height), key);
+        auto key = RectF(s.layout.left(), notch::Layout::inset, s.layout.right(),
+                         b.bodyHeight() - notch::Layout::inset);
+        saveInsetGuide(r, dir / name, RectF(b.cx - b.half, 0, b.cx + b.half, b.bodyHeight()), key);
     };
     auto progress = [&](int n, double at) {
         s.work = {0xe896, L"下载更新", to_wstring(n) + L"%", float(n) / 100.f};
         s.updateActivity(at);
     };
+    headset::Device pods{L"demo", L"AirPods Pro 2", 0x2024};
+    pods.power.parts[headset::Left] = {90, false};
+    pods.power.parts[headset::Right] = {80, false};
+    pods.power.parts[headset::Case] = {60, true};
+    pods.power.position = headset::Reading::Position::BothEars;
+    s.options.on[notch::Options::Notifications] = s.options.on[notch::Options::Bluetooth] = true;
+    auto sampleAir = [&](double at) {
+        s.click(Island::OpenBluetooth, at);
+        s.applyAirState({listening::Link::Ready, 0x2024, listening::CancelNoise, true, true, false}, at);
+    };
     if (film) {
+        s.visible = true;
         agendaDemo();
-        for (int f = 0; f < 942; f++) {
+        // Render the actual desktop implementation, including the karaoke
+        // clock and the independently arriving task. Tests use synthetic data.
+        constexpr int verse = 204;
+        for (int f = 0; f < 1296 + verse; ++f) {
             double at = f / 60.;
-            int i = f < 266 ? f : (f < 398 ? -1 : f - 132);
-            if (f == 266 || f == 342)
+            int beat = f < 132 ? f : (f < 132 + verse ? -1 : f - verse);
+            int i = beat < 266 ? beat : (beat < 398 ? -1 : beat - 132);
+            if (f == 220)
+                s.systemSignal({1, L"日历"}, at);
+            if (f == 282)
+                s.retireAlert(at);
+            if (f == 1190)
+                s.inspectBattery(at);
+            if (f == 1260)
+                sampleAir(at);
+            if (f == 1348 || f == 1408) {
+                auto change = s.airState;
+                change.mode = listening::Adaptive;
+                change.volume = f == 1408;
+                s.applyAirState(change, at);
+            }
+            if (f == 1462)
+                s.expand(false, at);
+            if (f == 1090)
+                s.batteryUpdate({pods}, at);
+            if (f == 132) {
+                s.applyLyrics(
+                    notch::timedLyrics("[01:26]清晨的第一束光\n"
+                                       "[01:28]<01:28>风把<01:28.5>晨雾<01:29>吹向<01:29.5>山的另一边<01:30>\n"
+                                       "[01:28]The mist drifts over the ridge\n"
+                                       "[01:30]<01:30>远山<01:30.5>慢慢<01:30.9>亮起来<01:31.4>\n"
+                                       "[01:30]The peaks catch the light"),
+                    at);
+            }
+            if (f >= 205 && f < 283)
+                progress(25 + (f - 205) * 75 / 77, at);
+            if (f == 283) {
+                s.work = {};
+                s.updateActivity(at);
+            }
+            if (f == 308)
+                s.go(s.lyricsOpen, 0, at, .32f);
+            if (beat == 251)
+                s.movePointer({s.layout.right() - 56, notch::Layout::headerY}, at);
+            if (beat == 266 || beat == 342)
                 s.click(Island::Calendar, at);
             if (i == 18)
                 s.receive(sample, at);
             if (i == 76)
                 s.movePointer({x, 1}, at);
             if (i == 139)
-                s.movePointer({x + 65, 163}, at);
+                s.movePointer({x + 65, notch::Layout::transportY}, at);
             if (i == 151)
-                s.pointerDown({x + 65, 163}, at);
+                s.pointerDown({x + 65, notch::Layout::transportY}, at);
             if (i == 157) {
-                s.pointerUp({x + 65, 163}, at);
+                s.pointerUp({x + 65, notch::Layout::transportY}, at);
                 track.revision++;
                 track.captured = at;
                 track.position = 0;
@@ -419,19 +477,19 @@ static int verify(bool film) {
                 s.receive(sample, at);
             }
             if (i == 191)
-                s.movePointer({x - 88, 103}, at);
+                s.movePointer({x - 88, Island::lineY}, at);
             if (i == 201)
-                s.pointerDown({x - 88, 103}, at);
+                s.pointerDown({x - 88, Island::lineY}, at);
             if (i >= 201 && i < 244)
-                s.movePointer({x - 88 + 173 * smooth((i - 201) / 42.f), 103}, at);
+                s.movePointer({x - 88 + 173 * smooth((i - 201) / 42.f), Island::lineY}, at);
             if (i == 244) {
                 track.position = s.dragTime;
                 track.captured = at;
-                s.pointerUp({x + 85, 103}, at);
+                s.pointerUp({x + 85, Island::lineY}, at);
                 s.receive(sample, at);
             }
-            if (i == 265)
-                s.movePointer({x + 20, 86}, at);
+            if (beat == 266)
+                s.movePointer({x, 1}, at);
             if (i == 282)
                 s.leave(at);
             if (i >= 330 && i <= 420)
@@ -460,9 +518,9 @@ static int verify(bool film) {
                 s.chooseDay(s.agenda.today, at);
             if (i == 765)
                 s.leave(at);
-            if (i >= 18 && i < 563 && i % 3 == 0) {
+            if (f >= 18 && i < 563 && f % 3 == 0) {
                 for (int j = 0; j < 6; ++j)
-                    sample.levels[j] = .16f + .76f * powf(sinf(i * .107f - j * .62f), 2);
+                    sample.levels[j] = .16f + .76f * powf(sinf(f * .107f - j * .62f), 2);
                 s.receive(sample, at);
             }
             frame(at, L"");
@@ -470,12 +528,31 @@ static int verify(bool film) {
         return failed ? 1 : 0;
     }
     frame(0, L"island-idle.png");
+    s.visible = s.reduced = true;
+    s.systemSignal({1, L"日历"}, .01);
+    frame(.02, L"island-notifications.png");
+    s.retireAlert(.03);
+    s.batteryUpdate({pods}, .04);
+    frame(.05, L"island-airpods.png");
+    s.inspectBattery(.051);
+    frame(.052, L"island-airpods-check.png");
+    sampleAir(.053);
+    frame(.054, L"island-airpods-panel.png");
+    s.airState.link = listening::Link::Offline;
+    frame(.055, L"island-airpods-offline.png");
+    s.airState = {listening::Link::Ready, 0x2024, listening::Adaptive, false, false, true};
+    frame(.056, L"island-airpods-adaptive.png");
+    s.batteryUpdate({}, .06);
+    s.visible = s.reduced = false;
     s.expand(true, .1);
     frame(.8, L"island-empty.png");
     s.flow.set(0);
     s.reveal.set(0);
     s.receive(sample, 1);
     frame(1.5, L"island-compact.png");
+    expect(s.shape(1.5).radius * 2 == s.shape(1.5).height &&
+               !s.shape(1.5).contains({x - s.shape(1.5).half + 1, 1}),
+           "compact capsule ends use a full semicircle");
     s.applyLyrics(notch::timedLyrics("[01:26]<01:26>风把<01:27>晨雾<01:29>吹向山的另一边<01:32>"), 1.51);
     s.tick(1.53);
     frame(1.94, L"island-compact-lyrics.png");
@@ -487,24 +564,40 @@ static int verify(bool film) {
     frame(2.27, L"island-mid.png");
     frame(2.30, L"island-revealing.png");
     frame(3, L"island-player.png");
+    s.movePointer({s.layout.right() - 16, notch::Layout::headerY}, 3);
+    frame(3.05, L"island-tools-transition.png");
+    s.headerTools.set(1);
+    frame(3.06, L"island-tools.png");
+    expect(s.hot == Island::Search &&
+               s.hit({s.layout.right() - 56, notch::Layout::headerY}, 3.06) == Island::Calendar,
+           "header shortcuts share the waveform position");
+    s.movePointer({x, 2}, 3.07);
+    s.headerTools.set(0);
+    frame(3.08, L"island-player.png");
     insets(3, L"island-player-insets.png");
-    s.pointerDown({x + 32, 103}, 3.1);
+    s.pointerDown({x + 32, Island::lineY}, 3.1);
     frame(3.5, L"island-scrub.png");
-    s.pointerUp({x + 32, 103}, 3.6);
+    s.pointerUp({x + 32, Island::lineY}, 3.6);
+    s.movePointer({x, 1}, 3.7);
     s.applyLyrics(notch::timedLyrics("[00:00]清晨的第一束光\n[00:01]风把晨雾吹向山的另一边\n[00:01]The mist "
                                      "drifts over the ridge\n[09:21]穿过山谷"),
                   4);
     s.lyricsOpen.set(1);
     s.tick(4.1);
     frame(4.5, L"island-lyrics.png");
+    expect(s.shape(4.5).height == s.shape(3).height && s.shape(4.5).height <= 160,
+           "switching lyrics keeps the active player under 160 with stable geometry");
     track.revision++;
     track.title = L"特别长的标题 · Long title testing 0123456789 and more";
     track.art = {};
-    track.playing = false;
+    track.playing = true;
     track.seek = false;
     track.duration = 0;
     s.receive(sample, 4.6);
     frame(5.2, L"island-no-art.png");
+    expect(s.shape(5.2).bodyHeight() == notch::Layout::playerHeight - notch::Layout::timelineSpace &&
+               s.hit({x, s.controlY(5.2)}, 5.2) == Island::Toggle,
+           "missing timeline reflows controls and hit targets");
     s.leave(5.3);
     s.flow.set(0);
     s.reveal.set(0);
@@ -534,6 +627,15 @@ static int verify(bool film) {
     progress(68, 9.2);
     frame(9.45, L"island-bridge.png");
     frame(9.7, L"island-split.png");
+    s.visible = s.reduced = true;
+    s.systemSignal({1, L"日历"}, 9.7);
+    frame(9.7, L"island-notifications-busy.png");
+    s.retireAlert(9.7);
+    s.visible = s.reduced = false;
+    auto paired = s.satellite(9.7);
+    expect(paired.half == paired.radius && paired.radius * 2 == notch::Layout::compactHeight &&
+               s.shape(9.7).half * 2 == notch::Layout::pairedWidth,
+           "two activities yield balanced minimal views");
     s.movePointer({s.satellite(9.7).cx, 19}, 9.7);
     frame(9.94, L"island-peek.png");
     s.leave(9.95);
@@ -678,16 +780,32 @@ static int verifyDesktop(bool software) {
         bool drawn = WindowFromPoint(center) == island.window && pixel(center) != background;
         auto badge = island.satellite(1);
         if (badge.open == .6f) {
-            POINT bridge{x + LONG((Island::cx + Island::compactWidth / 2 + 3) * island.scale),
+            POINT bridge{x + LONG((Island::cx + island.shape(1).half + 3) * island.scale),
                          LONG(19 * island.scale)};
             drawn &= WindowFromPoint(bridge) == island.window && pixel(bridge) != background;
         }
         if (badge.open > .95f) {
             POINT middle{x + LONG(badge.cx * island.scale), LONG(18 * island.scale)};
-            POINT gap{x + LONG((Island::cx + Island::compactWidth / 2 + 5) * island.scale), middle.y};
+            POINT gap{x + LONG((Island::cx + notch::Layout::pairedWidth / 2 + 5) * island.scale), middle.y};
             drawn &= WindowFromPoint(middle) == island.window && pixel(middle) != background;
             clickThrough &= WindowFromPoint(gap) == panel;
             clear &= pixel(gap) == background;
+        }
+        auto dot = island.bell(1);
+        if (dot.open > .95f) {
+            POINT point{x + LONG(dot.cx * island.scale), LONG(18 * island.scale)};
+            POINT gap{x + LONG((dot.cx + dot.half + 5) * island.scale), point.y};
+            drawn &= WindowFromPoint(point) == island.window && pixel(point) != background;
+            clickThrough &= WindowFromPoint(gap) == panel;
+            clear &= pixel(gap) == background;
+        }
+        auto outline = island.shape(1);
+        if (outline.tray > .99f) {
+            POINT gap{x + w / 2, LONG((outline.bodyHeight() + notch::Layout::gap * .5f) * island.scale)};
+            POINT band{x + w / 2, LONG(notch::Layout::rowY(outline.trayBox()) * island.scale)};
+            clickThrough &= WindowFromPoint(gap) == panel;
+            clear &= pixel(gap) == background;
+            drawn &= WindowFromPoint(band) == island.window && pixel(band) != background;
         }
         bool pass = clear && clickThrough && drawn && GetForegroundWindow() != island.window;
         cout << (pass ? "PASS " : "FAIL ") << name << " transparent=" << clear << " through=" << clickThrough
@@ -707,6 +825,13 @@ static int verifyDesktop(bool software) {
     inspect("liquid neck", 0, true);
     island.activityMotion.set(1);
     inspect("split", 0, true);
+    island.options.on[notch::Options::Notifications] = true;
+    island.reduced = island.visible = true;
+    island.systemSignal({1, L"日历"}, .5);
+    inspect("notification bell", 0, true);
+    island.retireAlert(1);
+    island.reduced = island.visible = false;
+    island.options.on[notch::Options::Notifications] = false;
     inspect("footer", 1, true);
     inspect("activity", 0, false);
     island.eventVolume(72, false, 0);

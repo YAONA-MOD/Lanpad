@@ -47,6 +47,9 @@
 #pragma comment(lib,"oleaut32.lib")
 #include <wrl/implements.h>
 #include <winrt/Windows.UI.Notifications.h>
+#include <winrt/Windows.UI.Notifications.Management.h>
+#include <winrt/Windows.ApplicationModel.h>
+#include "island_notifications.h"
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mutex>
@@ -638,3 +641,6 @@ Content load(const std::wstring &path, int page, bool folder, bool audio, bool r
 } // namespace preview
 #include "nowplaying.inl"
 #include "lyric_service.inl"
+#include "notification_listener.inl"
+#include "bluetooth_listener.inl"
+#include "airpods_control.inl"

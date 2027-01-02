@@ -8,43 +8,51 @@
 #include "agenda95.h"
 #include "island_layout.h"
 #include "island_wechat.h"
+#include "island_notifications.h"
+#include "airpods_control.h"
 namespace notch {
 
 struct Shape {
-    float cx, half, height, radius, shoulder, open;
-    float inset = 0; // A detached activity floats just below the bezel.
-    float neck = 0;  // 非零时允许副岛与主岛平滑融合。
+    float cx, half, height, radius, open;
+    float inset = 0;
+    float neck = 0;
+    // A concurrent task occupies its own pill. The empty interval belongs
+    // to the window below, including when the task is appearing.
+    float tray = 0;
+    float bodyHeight() const {
+        return height - Layout::extra * tray;
+    }
+    Box trayBox() const {
+        return centered(cx, height - Layout::bandRadius * tray, Layout::inner, Layout::bandHeight * tray);
+    }
+    // The same circular arc drives the pixel shader, the native input region
+    // and hit testing. Both the main capsule and secondary use this geometry.
     float span(float y) const {
         y -= inset;
         if (y < 0 || y >= height)
             return 0;
-        if (inset > 0) {
-            float dy = y - radius;
-            return half - radius + sqrtf(max(0.f, radius * radius - dy * dy));
+        float h = bodyHeight();
+        if (y >= h) {
+            auto box = trayBox();
+            if (y < box.top || !tray)
+                return 0;
+            float r = Layout::bandRadius * tray, delta = y - Layout::rowY(box);
+            return Layout::half - r + sqrtf(max(0.f, r * r - delta * delta));
         }
-        if (y < shoulder)
-            return half + shoulder - sqrtf(max(0.f, y * (2 * shoulder - y)));
-        if (y <= height - radius)
-            return half;
-        float d = clamp1((y - height + radius) / radius);
-        return half - radius + radius * powf(max(0.f, 1 - powf(d, 2.5f)), .4f);
+        float dy = max(0.f, abs(y - h * .5f) - (h * .5f - radius));
+        return half - radius + sqrtf(max(0.f, radius * radius - dy * dy));
+    }
+    float depth(P p) const {
+        float x = abs(p.x - cx) - half + radius,
+              y = abs(p.y - inset - bodyHeight() * .5f) - bodyHeight() * .5f + radius;
+        return radius - hypotf(max(0.f, x), max(0.f, y)) - min(0.f, max(x, y));
     }
     bool contains(P p) const { return abs(p.x - cx) < span(p.y); }
-    // 与 island92.hlsl 共用正内负外的距离约定。只有两岛间的狭窄空隙需要求值。
     float neckDepth(P p, const Shape &drop) const {
-        float x = p.x - cx, y = p.y, dy = p.y - drop.inset - drop.radius;
+        float dy = p.y - drop.inset - drop.radius;
         if (drop.radius <= 0 || abs(dy) >= drop.radius)
             return -1;
-        float left;
-        if (y < shoulder)
-            left = min(hypotf(min(x - half - shoulder, 0.f), y - shoulder) - shoulder, half + shoulder - x);
-        else if (y <= height - radius)
-            left = half - x;
-        else {
-            float u = max(0.f, (x - half + radius) / radius), v = (y - height + radius) / radius;
-            left = radius * (1 - powf(powf(u, 2.5f) + powf(v, 2.5f), .4f));
-        }
-        float right = drop.radius - hypotf(max(0.f, abs(p.x - drop.cx) - drop.half + drop.radius), dy);
+        float left = depth(p), right = drop.depth(p);
         float k = drop.neck * (1 - dy * dy / (drop.radius * drop.radius));
         float h = max(0.f, k - abs(left - right));
         return max(left, right) + h * h * .25f / max(k, .0001f);
@@ -104,7 +112,10 @@ struct Shape {
         for (int y = int(ceilf(inset * scale)); y < rows; y++) {
             float w = span(min(height + inset - .01f, (y + .5f) / scale));
             LONG left = lroundf((cx - w) * scale), right = lroundf((cx + w) * scale);
-            if (head.nCount && rects[head.nCount - 1].left == left && rects[head.nCount - 1].right == right)
+            if (left >= right)
+                continue;
+            if (head.nCount && rects[head.nCount - 1].bottom == y && rects[head.nCount - 1].left == left &&
+                rects[head.nCount - 1].right == right)
                 rects[head.nCount - 1].bottom = y + 1;
             else
                 rects[head.nCount++] = {left, y, right, y + 1};
@@ -195,7 +206,7 @@ inline wstring timestamp(double v) {
 struct Cover {
     shared_ptr<const preview::Image> photo;
     Bitmap texture;
-    array<float, 3> a{.30f, .56f, .78f}, b{.18f, .23f, .42f};
+    array<float, 3> a{.30f, .56f, .78f};
     void prepare(const shared_ptr<const preview::Image> &art) {
         if (art == photo)
             return;
@@ -203,7 +214,7 @@ struct Cover {
         photo = art;
         if (!art || art->pixels.empty())
             return;
-        float sum[2][3]{}, weights[2]{};
+        float sum[3]{}, weights = 0;
         for (unsigned y = 0; y < art->h; y += 3)
             for (unsigned x = 0; x < art->w; x += 3) {
                 auto c = art->pixels[y * art->w + x];
@@ -213,33 +224,30 @@ struct Cover {
                       blue = (c & 255) / 255.f;
                 float chroma = max({red, green, blue}) - min({red, green, blue});
                 float weight = .014f + chroma * chroma * 3;
-                int k = (x * art->h + y * art->w) > art->w * art->h;
-                weights[k] += weight;
-                sum[k][0] += red * weight;
-                sum[k][1] += green * weight;
-                sum[k][2] += blue * weight;
+                weights += weight;
+                sum[0] += red * weight;
+                sum[1] += green * weight;
+                sum[2] += blue * weight;
             }
-        for (int k = 0; k < 2; k++)
-            if (weights[k]) {
-                float mean = (sum[k][0] + sum[k][1] + sum[k][2]) / (weights[k] * 3);
-                for (int j = 0; j < 3; j++)
-                    (k ? b : a)[j] = clamp1(mean + (sum[k][j] / weights[k] - mean) * 1.48f);
-            }
+        if (weights > 0) {
+            float mean = (sum[0] + sum[1] + sum[2]) / (weights * 3);
+            for (int j = 0; j < 3; j++)
+                a[j] = clamp1(mean + (sum[j] / weights - mean) * 1.48f);
+        }
     }
 };
 struct Island : enable_shared_from_this<Island> {
-    static constexpr int canvasW = 494, canvasH = 320;
+    static constexpr int canvasW = 494, canvasH = 276;
     static constexpr float cx = canvasW / 2.f, compactWidth = 116.f;
     static constexpr Layout layout{cx};
-    static_assert(Layout::playerHeight + Layout::lyricExtra + Layout::extra < canvasH);
+    static_assert(Layout::playerHeight + Layout::extra < canvasH);
     static_assert(Layout::agendaHeight(3) + Layout::extra < canvasH && Layout::taskHeight(4) < canvasH);
     HWND window = nullptr;
     bool reduced = false, insideIsland = false, visible = false, dirty = false, dialog = false;
     bool unavailable = false, forceCPU = false;
     float scale = 1;
-    Motion lightX, lightY;
+    float pointerX = cx;
     Island() {
-        lightX.set(cx);
         dayMotion.set(1);
         transition.set(1);
         agendaExtent.set(Layout::agendaHeight(0));
@@ -250,10 +258,11 @@ struct Island : enable_shared_from_this<Island> {
     Shape last{};
     unique_ptr<Renderer> renderer;
     LensPass::Surface lens;
-    Shape lastBadge{};
+    Shape lastBadge{}, lastBell{};
     unique_ptr<playing::Controller> source;
     playing::Track track, old;
     Cover cover, prior;
+    Motion noTime, headerTools;
     Motion flow, reveal, media, hover, transition, press, play, emphasis, seekLift, lyricsOpen, toast,
         lyricFade;
     array<Motion, 6> levels;
@@ -285,7 +294,20 @@ struct Island : enable_shared_from_this<Island> {
         Task3 = Task0 + 3,
         Music,
         Notice,
-        OpenWeChat
+        OpenWeChat,
+        OpenNotifications,
+        OpenBluetooth,
+        AirClose,
+        AirSound,
+        AirBluetooth,
+        AirSettings,
+        AirRetry,
+        AirOff,
+        AirNoise,
+        AirTransparent,
+        AirAdaptive,
+        AirTalk,
+        AirVolume
     };
     Hit down = Outside, hot = Outside, pressed = Outside;
     wstring tip;
@@ -307,7 +329,10 @@ struct Island : enable_shared_from_this<Island> {
     void expand(bool on, double at) {
         enterAt = leaveAt = 0;
         if (!on) {
+            if (airView.to)
+                closeAir(at);
             hot = Outside;
+            go(headerTools, 0, at, .16f, 2);
             taskTab = false;
             go(taskView, 0, at, .26f, 2);
             if (calendarTab) {
@@ -329,24 +354,26 @@ struct Island : enable_shared_from_this<Island> {
         float t = clamp(flow.value(at), -.024f, 1.075f), a = clamp1(media.value(at));
         float m = smooth(a);
         float x = t + .25f * t * (1 - t), y = t - .26f * t * (1 - t);
-        float w = lerp(100.f, lerp(compactWidth, 266.f, clamp1(compactWords.value(at))), m),
+        float w = lerp(100.f,
+                       lerp(lerp(compactWidth, Layout::wordsWidth, clamp1(compactWords.value(at))),
+                            Layout::pairedWidth, smooth(live(at))),
+                       m),
               h = lerp(12.f, Layout::compactHeight, m);
-        float task = live(at) * (1 - m), alerted = banner(at);
+        float task = live(at) * (1 - m), alerted = sideNotice() ? 0.f : banner(at);
         w = lerp(w, Layout::activityWidth, task);
         h = lerp(h, Layout::activityHeight, task);
         // A volume/brightness change fits inside the existing compact activity.
         // Keep both islands still while a key is held down.
         float resize = alerted * (levelOnly() ? (1 - m) * (1 - task) : 1);
-        w = lerp(w, alertWidth(at), resize);
+        float noticeWidth = min(alertWidth(at), 2.f * (cx - 92.f * live(at) * m));
+        w = lerp(w, noticeWidth, resize);
         h = lerp(h, Layout::alertHeight, resize);
         float body = contentHeight(at);
         w = lerp(w, Layout::width, x);
-        h = lerp(h, body + Layout::extra * footer(at), y);
-        h = min(h, canvasH - 1.f);
-        float weight = max({m, task, alerted});
-        float shoulder = min(h * .36f, lerp(lerp(5.f, 11.f, weight), Layout::shoulder, clamp1(t)));
-        float radius = min(h - shoulder, lerp(lerp(9.f, 20.f, weight), Layout::corner, clamp1(t)));
-        return {cx, w * .5f, h, radius, shoulder, clamp1(t)};
+        float tray = clamp1(footer(at)) * smooth((t - .82f) / .18f);
+        h = min(lerp(h, body, y), canvasH - 1.f - Layout::extra * tray);
+        float radius = min({h * .5f, w * .5f, lerp(Layout::compactHeight * .5f, Layout::corner, clamp1(t))});
+        return {cx, w * .5f, h + Layout::extra * tray, radius, clamp1(t), 0, 0, tray};
     }
     void message(wstring text, double at) {
         tip = move(text);
@@ -363,10 +390,11 @@ struct Island : enable_shared_from_this<Island> {
         if (!keep)
             inactive.device = s.track.device;
         auto &next = keep ? s.track : inactive;
-        if (visible && !track.device.empty() && !next.device.empty() && next.device != track.device)
+        if (visible && !track.device.empty() && !next.device.empty() && next.device != track.device &&
+            !(feedback == Feedback::Accessory && alertUntil > at))
             flash({0xe7f6, next.device, L"已切换"}, at, Feedback::Device);
         if (!options[Options::Media] || !next.available) {
-            if (media.to && flow.to && !taskTab && !calendarTab)
+            if (media.to && flow.to && !taskTab && !calendarTab && !airView.to)
                 expand(false, at);
             pauseUntil = 0;
             go(media, 0, at, .34f, 2);
@@ -425,6 +453,8 @@ struct Island : enable_shared_from_this<Island> {
             track.seek != next.seek || track.previous != next.previous || track.next != next.next ||
             track.toggle != next.toggle || abs(track.elapsed(at) - next.elapsed(at)) > .5)
             dirty = true;
+        bool skipTime = next.available && next.duration <= 0 && next.fraction < 0;
+        go(noTime, float(skipTime), at, .26f, 2);
         track = next;
         if (newTrack)
             queueLyrics(at);
@@ -446,13 +476,28 @@ struct Island : enable_shared_from_this<Island> {
                          track.duration);
         return track.elapsed(at);
     }
-    float controlY() const { return Layout::transportY; }
+    float missingTime(double at) const {
+        return clamp1(noTime.value(at));
+    }
+    float controlY(double at) const {
+        return Layout::transportY - Layout::timelineSpace * missingTime(at);
+    }
+    Box controlBox(int i, double at) const {
+        auto box = layout.control(i);
+        float shift = controlY(at) - Layout::transportY;
+        box.top += shift;
+        box.bottom += shift;
+        return box;
+    }
     static constexpr float lineY = Layout::progressY, halfBar = Layout::half;
     bool displayingMeter(double at) const {
         return levelOnly() && media.value(at) > .90f;
     }
     Hit hit(P p, double at) const {
         auto b = shape(at);
+        auto dot = bell(at);
+        if (dot.open > .2f && dot.contains(p))
+            return dot.open > .93f ? noticeHit(at) : Notice;
         auto badge = satellite(at);
         if (badge.open > .68f && badge.contains(p) && !b.contains(p))
             return Badge;
@@ -460,16 +505,19 @@ struct Island : enable_shared_from_this<Island> {
             return badge.contains(p) || (badge.neck > 0 && p.x > cx && b.neckDepth(p, badge) >= 0) ? Body
                                                                                                    : Outside;
         if (b.open < .91f || !flow.to) {
-            if (!flow.to && banner(at) > .2f && !displayingMeter(at))
+            if (!flow.to && !sideNotice() && banner(at) > .2f && !displayingMeter(at))
                 return noticeHit(at);
             return Body;
         }
-        if (footerOpacity(b, at) > .7f &&
-            Layout::contains(layout.footer(b.height), p, Layout::bandRadius)) {
+        if (p.y >= b.bodyHeight()) {
+            if (footerOpacity(b, at) < .92f || !Layout::contains(b.trayBox(), p, Layout::bandRadius * b.tray))
+                return Body;
             if (!taskCount || footerTask(at) < .8f || (footerNotice(at) > .15f && p.x >= cx))
                 return noticeHit(at);
             return Badge;
         }
+        if (airView.to || airView.value(at) > .03f)
+            return airView.to && airView.value(at) > .93f ? airHit(p) : Body;
         if ((taskTab ? taskView.value(at) < .92f : taskView.value(at) > .08f) ||
             (!taskTab && (calendar() ? calendarAmount(at) < .92f : calendarAmount(at) > .08f)))
             return Body;
@@ -477,16 +525,16 @@ struct Island : enable_shared_from_this<Island> {
             return panelHit(p, at);
         if (media.value(at) < .92f)
             return Body;
-        if (Layout::contains(layout.nav(0), p, Layout::bandRadius))
+        if (Layout::contains(layout.nav(0, Layout::headerY), p, Layout::bandRadius))
             return Search;
-        if (Layout::contains(layout.nav(1), p, Layout::bandRadius))
+        if (Layout::contains(layout.nav(1, Layout::headerY), p, Layout::bandRadius))
             return Calendar;
-        if (Layout::contains(layout.progress(), p) && track.seek)
+        if (Layout::contains(layout.progress(), p) && track.seek && missingTime(at) < .1f)
             return Progress;
-        if (Layout::contains(layout.cover(), p, 13))
+        if (Layout::contains(layout.cover(), p, Layout::bandRadius))
             return CoverArt;
         for (int i = -2; i <= 2; ++i)
-            if (Layout::contains(layout.control(i), p))
+            if (Layout::contains(controlBox(i, at), p))
                 return array{Words, track.previous ? Previous : Body, track.toggle ? Toggle : Body,
                              track.next ? Next : Body, Output}[i + 2];
         return Body;
@@ -496,10 +544,11 @@ struct Island : enable_shared_from_this<Island> {
                      track.maxSeek);
     }
     void movePointer(P p, double at) {
-        // Smooth only the highlight. Input and the scrubber always use raw coordinates.
-        go(lightX, clamp(p.x, 0.f, float(canvasW)), at, .177f, 1);
-        go(lightY, clamp(p.y, 0.f, float(canvasH)), at, .177f, 1);
+        pointerX = clamp(p.x, 0.f, float(canvasW));
         auto target = hit(p, at);
+        bool tools = !airView.to && flow.to && !taskTab && !calendar() && !dragging() && target != Outside &&
+                     p.y <= Layout::inset + Layout::art && p.x >= layout.nav(1).left - Layout::gap;
+        go(headerTools, float(tools), at, .16f, 2);
         if (dragging()) {
             dragTime = seekAt(p.x);
             dirty = true;
@@ -544,8 +593,8 @@ struct Island : enable_shared_from_this<Island> {
         hot = Outside;
         go(peek, 0, at, .195f, 1);
         go(hover, 0, at, .25f);
-        go(lightX, cx, at, .28f, 1);
-        go(lightY, 0, at, .28f, 1);
+        go(headerTools, 0, at, .16f, 2);
+        pointerX = cx;
         go(seekLift, 0, at, .21f);
         if (flow.to)
             leaveAt = at + .25;
@@ -566,7 +615,7 @@ struct Island : enable_shared_from_this<Island> {
         }
         if (enterAt && at >= enterAt && insideIsland && down == Outside) {
             enterAt = 0;
-            if (hot == Body && (banner(at) <= .2f || displayingMeter(at)))
+            if (hot == Body && (sideNotice() || banner(at) <= .2f || displayingMeter(at)))
                 openPrimary(at);
         }
         if (leaveAt && at >= leaveAt && !insideIsland && down == Outside && !dialog)
@@ -610,17 +659,22 @@ struct Island : enable_shared_from_this<Island> {
             resetLyrics(at);
             lyricsOpen.set(0);
         }
-        return dirty || (flow.to && !calendar() && !taskTab && track.playing && at - lastDraw > .05);
+        return dirty ||
+               (flow.to && !airView.to && !calendar() && !taskTab && track.playing && at - lastDraw > .05);
     }
     static auto motions(auto &self) {
-        return array{&self.flow,           &self.reveal,        &self.media,        &self.hover,
-                     &self.transition,     &self.press,         &self.play,         &self.emphasis,
-                     &self.seekLift,       &self.lyricsOpen,    &self.compactWords, &self.toast,
-                     &self.lyricFade,      &self.lightX,        &self.lightY,       &self.alertMotion,
-                     &self.activityMotion, &self.levelMotion,   &self.agendaMotion, &self.dayMotion,
-                     &self.alertSize,      &self.peek,          &self.taskFill,     &self.swapTask,
-                     &self.counterFade,    &self.taskView,      &self.taskExtent,   &self.taskRowSize,
-                     &self.agendaExtent,   &self.visibleMeeting};
+        return array{&self.noTime,       &self.headerTools,    &self.flow,
+                     &self.reveal,       &self.media,          &self.hover,
+                     &self.transition,   &self.press,          &self.play,
+                     &self.emphasis,     &self.seekLift,       &self.lyricsOpen,
+                     &self.compactWords, &self.toast,          &self.lyricFade,
+                     &self.alertMotion,  &self.activityMotion, &self.levelMotion,
+                     &self.agendaMotion, &self.dayMotion,      &self.alertSize,
+                     &self.peek,         &self.taskFill,       &self.swapTask,
+                     &self.counterFade,  &self.taskView,       &self.taskExtent,
+                     &self.taskRowSize,  &self.agendaExtent,   &self.visibleMeeting,
+                     &self.airView,      &self.airMode,        &self.airConversation,
+                     &self.airPersonal};
     }
     bool interacting(double at) const {
         for (auto m : motions(*this))

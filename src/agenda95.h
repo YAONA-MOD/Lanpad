@@ -8,14 +8,27 @@ enum class Task { None, Download, Files, Focus, Meeting };
 // The original desktop-island switch stays in center.tsv. These options
 // control only what can surface on the island, never the underlying work.
 struct Options {
-    enum Kind { Media, FileJobs, Focus, Meetings, Levels, System, ShowTitle, WeChat, Count };
-    array<bool, Count> on{true, true, true, true, true, true, false, false};
+    enum Kind {
+        Media,
+        FileJobs,
+        Focus,
+        Meetings,
+        Levels,
+        System,
+        ShowTitle,
+        WeChat,
+        Notifications,
+        Bluetooth,
+        Count
+    };
+    array<bool, Count> on{true, true, true, true, true, true, false, false, false, false};
     bool operator[](Kind kind) const { return on[kind]; }
     void load(const wstring &value) {
         // Older preferences have no messaging opt-in. Append new flags only.
         constexpr size_t legacyCount = 7;
         static_assert(WeChat == legacyCount);
-        if ((value.size() != Count && value.size() != legacyCount) || value.find_first_not_of(L"01") != value.npos)
+        if ((value.size() > Count || value.size() < legacyCount) ||
+            value.find_first_not_of(L"01") != value.npos)
             return;
         *this = {};
         for (size_t i = 0; i < value.size(); ++i)

@@ -147,7 +147,8 @@ void pumpLyrics(double at) {
     } catch (...) {
     }
 }
-void paintLine(Renderer &r, float y, float width, int size, float alpha, UINT tint, double at) {
+void paintLine(Renderer &r, float y, float width, int size, float alpha, UINT tint, double at,
+               float origin = cx) {
     if (alpha <= .001f || lyricIndex < 0 || lyricIndex >= int(lyrics.size()))
         return;
     const auto &line = lyrics[lyricIndex].second;
@@ -155,13 +156,13 @@ void paintLine(Renderer &r, float y, float width, int size, float alpha, UINT ti
         return;
     if (!music.word || !hasClock() || reduced || lyricIndex >= int(wordTiming.size()) ||
         wordTiming[lyricIndex].starts.empty()) {
-        r.caption(line, cx, y, width, size, alpha, 560, tint);
+        r.caption(line, origin, y, width, size, alpha, 560, tint);
         return;
     }
     auto &stamps = wordTiming[lyricIndex].starts;
     auto pos = linePosition(at);
     auto next = upper_bound(stamps.begin(), stamps.end(), pos, [](double t, auto &v) { return t < v.first; });
-    r.caption(line, cx, y, width, size, alpha * .6f, 560);
+    r.caption(line, origin, y, width, size, alpha * .6f, 560);
     if (next == stamps.begin())
         return;
     auto wordStart = prev(next);
@@ -178,8 +179,8 @@ void paintLine(Renderer &r, float y, float width, int size, float alpha, UINT ti
     float edge = lerp(begin, end, clamp1(float((pos - wordStart->first) / max(.01, until - wordStart->first))));
     if (edge <= 0)
         return;
-    float left = cx - int(width) * .5f;
+    float left = origin - int(width) * .5f;
     r.dc->PushAxisAlignedClip(RectF(left, y - size, left + edge, y + size), D2D1_ANTIALIAS_MODE_ALIASED);
-    r.caption(line, cx, y, width, size, alpha, 560, tint);
+    r.caption(line, origin, y, width, size, alpha, 560, tint);
     r.dc->PopAxisAlignedClip();
 }

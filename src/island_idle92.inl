@@ -20,6 +20,9 @@ static LRESULT CALLBACK gripProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                 self->requestSearch();
             return 0;
         }
+        case WM_RBUTTONUP:
+            self->inspectBattery(playing::clock());
+            return 0;
         case WM_CLOSE:
             PostMessageW(self->window, WM_CLOSE, 0, 0);
             return 0;
@@ -44,7 +47,7 @@ bool prepareGrip() {
     }
     if (gripReady)
         return true;
-    Shape outline{0, 50, 12, 7.68f, 4.32f, 0};
+    Shape outline{0, 50, 12, 6, 0};
     SIZE size = {2 * LONG(ceil(55 * scale)) + (bounds.right - bounds.left) % 2, LONG(ceil(12 * scale))};
     POINT pos = {bounds.left + (bounds.right - bounds.left - size.cx) / 2, bounds.top}, zero{};
     BITMAPINFO info{};
@@ -59,14 +62,14 @@ bool prepareGrip() {
         for (int y = 0; y < size.cy; y++)
             for (int x = 0; x < size.cx; x++) {
                 float dx = abs(x + .5f - size.cx * .5f) / scale, dy = (y + .5f) / scale;
-                float d = min(outline.span(dy) - dx, 12 - dy);
+                float d = outline.depth({dx, dy});
                 float line = clamp1((1.125f - hypotf(max(0.f, dx - 12.375f), dy - 6)) * scale + .5f);
                 float edge = clamp1(1 - abs(d * scale - .85f));
-                float a = clamp1(d * scale + .5f) * (.91f + .08f * edge);
-                float gray = 18 + 11 * (1 - dy / 12) + line * 105 + edge * 54;
+                float a = clamp1(d * scale + .5f);
+                float gray = line * 116 + edge * 42;
                 auto byte = [a](float v) { return DWORD(v * a + .5f); };
                 static_cast<DWORD *>(data)[y * size.cx + x] =
-                    (byte(255) << 24) | (byte(gray) << 16) | (byte(gray + 2) << 8) | byte(gray + 8);
+                    (byte(255) << 24) | (byte(gray) << 16) | (byte(gray) << 8) | byte(gray);
             }
         BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
         gripReady = !!UpdateLayeredWindow(grip, nullptr, &pos, &size, dc, &zero, 0, &blend, ULW_ALPHA);

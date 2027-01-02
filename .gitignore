@@ -30,6 +30,8 @@
 **/*.p8
 **/*.dpapi
 /tools/*
+!/tools/build_air.py
+!/tools/AirInstall.cs
 !/tools/train_edges.py
 !/tools/brand.cjs
 !/tools/lan.png
@@ -42,6 +44,7 @@
 !/tools/publish.py
 !/tools/release-notes.txt
 /third_party/*
+!/third_party/USBIP-LICENSE.txt
 !/third_party/pypinyin-LICENSE.txt
 /docs/*
 !/docs/.nojekyll

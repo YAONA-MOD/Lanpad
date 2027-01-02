@@ -61,7 +61,17 @@ void loadIslandOptions() {
 double timer90 = 0;
 shared_ptr<notch::Island> island;
 double nextStatus96 = 0;
-void switchIslandOption(int slot) {
+UINT_PTR noticeRequest = 0;
+bool noticePending = false;
+void switchIslandOption(int slot, bool granted = false) {
+    if (!test && slot == notch::Options::Notifications && !islandOptions[notch::Options::Notifications] &&
+        !granted) {
+        ++noticeRequest;
+        noticePending = !noticePending;
+        if (noticePending)
+            notices::request(win, noticeRequest);
+        return;
+    }
     auto next = islandOptions;
     next.on[slot] = !next.on[slot];
     wstring value;
@@ -76,9 +86,10 @@ void switchIslandOption(int slot) {
     if (island) {
         auto at = playing::clock();
         island->options = next;
-        if (slot == notch::Options::WeChat) {
+        if (slot == notch::Options::WeChat || slot == notch::Options::Notifications ||
+            slot == notch::Options::Bluetooth) {
             island->configureSignals(at);
-            if (next[notch::Options::WeChat] && !island->wechat.sink)
+            if (slot == notch::Options::WeChat && next[notch::Options::WeChat] && !island->wechat.sink)
                 notice(L"Windows 暂时无法接收微信任务栏提醒");
         }
         if (slot == notch::Options::Media && island->source) {
@@ -89,6 +100,16 @@ void switchIslandOption(int slot) {
         island->calendarTick(time(nullptr), at);
         nextStatus96 = 0;
     }
+}
+void finishPermission(WPARAM token, LPARAM value) {
+    if (!noticePending || token != noticeRequest)
+        return;
+    noticePending = false;
+    if (notices::Access(value) == notices::Access::Allowed) {
+        if (!islandOptions[notch::Options::Notifications])
+            switchIslandOption(notch::Options::Notifications, true);
+    } else
+        notice(L"无法访问通知，请检查 Windows 的通知隐私设置");
 }
 void islandWork96() {
     if (!island)

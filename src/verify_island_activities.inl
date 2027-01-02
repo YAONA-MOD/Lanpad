@@ -106,16 +106,30 @@
             return playing.hit({px(Layout::midX(area)) / scale, px(Layout::rowY(area)) / scale}, 5);
         };
         long edge = px(Layout::inset);
-        bool valid = px(grid.left()) - px(b.cx - b.half) == edge &&
-                     px(b.cx + b.half) - px(grid.right()) == edge &&
-                     px(grid.cover().top) == edge && px(b.height) - px(band.bottom) == edge &&
-                     target(grid.cover()) == Island::CoverArt && target(grid.progress()) == Island::Progress &&
-                     target(grid.nav(1)) == Island::Calendar && target(grid.nav(0)) == Island::Search &&
-                     target(band) == Island::Badge;
+        bool valid =
+            px(grid.left()) - px(b.cx - b.half) == edge && px(b.cx + b.half) - px(grid.right()) == edge &&
+            px(grid.cover().top) == edge && px(b.bodyHeight()) - px(grid.transport().bottom) == edge &&
+            px(band.top) - px(b.bodyHeight()) == px(Layout::gap) && target(grid.cover()) == Island::CoverArt &&
+            target(grid.progress()) == Island::Progress && target(grid.nav(1)) == Island::Calendar &&
+            target(grid.nav(0)) == Island::Search && target(band) == Island::Badge;
         for (int i = -2; i <= 2; ++i)
             valid &= target(grid.control(i)) == array{Island::Words, Island::Previous, Island::Toggle,
                                                       Island::Next, Island::Output}[i + 2];
         expect(valid, "four physical margins and control centers at DPI");
+        auto mask = b.region(scale);
+        bool separated = mask && !PtInRegion(mask, px(x), px(b.bodyHeight() + Layout::gap * .5f)) &&
+                         PtInRegion(mask, px(x), px(Layout::rowY(band))) && !PtInRegion(mask, px(band.left), 0);
+        for (int row = 0; row < px(b.height); row++) {
+            float y = (row + .5f) / scale;
+            float right = b.cx + b.span(y);
+            if (b.span(y) < 1)
+                continue;
+            separated &= PtInRegion(mask, px(right) - 1, row) && !PtInRegion(mask, px(right) + 1, row);
+            if (y < b.bodyHeight())
+                separated &= abs(b.depth({right, y})) < .01f;
+        }
+        DeleteObject(mask);
+        expect(separated, "rounded silhouette, detached footer gap and native mask agree at DPI");
     }
     bool separated = true;
     for (float n : {0.f, .5f, 1.f}) {
@@ -128,15 +142,17 @@
     }
     expect(separated, "seek preview clears metadata, handle, timestamps and playback controls");
     expect(band.left == x - b.half + Layout::inset && band.right == x + b.half - Layout::inset &&
-               band.bottom == b.height - Layout::inset && band.top - grid.transport().bottom == Layout::gap &&
-               b.radius - Layout::inset == Layout::bandRadius && grid.cover().top == Layout::inset &&
-               grid.cover().left == band.left && grid.progress().left == band.left &&
-               grid.progress().right == band.right && grid.nav(0).right == band.right,
+               band.bottom == b.height && band.top - b.bodyHeight() == Layout::gap &&
+               b.bodyHeight() == Layout::playerHeight && b.radius - Layout::inset == Layout::bandRadius &&
+               grid.cover().top == Layout::inset && grid.cover().left == band.left &&
+               grid.progress().left == band.left && grid.progress().right == band.right &&
+               grid.nav(0).right == band.right,
            "player outline, cover, controls, progress and band share insets");
     expect(playing.hit({x, band.top + 1}, 5) == Island::Badge &&
-               playing.hit({band.left + 1, band.top + 1}, 5) == Island::Body &&
-               playing.hit({x, b.height - 3}, 5) == Island::Body &&
-               playing.hit({band.left - 3, Layout::rowY(band)}, 5) == Island::Body,
+               playing.hit({band.left + 1, band.top + 1}, 5) == Island::Outside &&
+               playing.hit({x, b.bodyHeight() + Layout::gap / 2}, 5) == Island::Outside &&
+               playing.hit({x, b.height - 3}, 5) == Island::Badge &&
+               playing.hit({band.left - 3, Layout::rowY(band)}, 5) == Island::Outside,
            "footer hit area follows its rounded outline");
     playing.pointerDown({x, Layout::progressY}, 5.1);
     playing.eventVolume(30, false, 5.12);

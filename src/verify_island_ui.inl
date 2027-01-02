@@ -44,7 +44,17 @@ int verifyIslandUI() {
     shot(L"island-options.png");
     auto defaults = u.islandOptions.on;
     expect(u.hub == 37 && !u.islandOptions[notch::Options::ShowTitle] &&
-               !u.islandOptions[notch::Options::WeChat], "privacy by default");
+               !u.islandOptions[notch::Options::WeChat] && !u.islandOptions[notch::Options::Notifications] &&
+               !u.islandOptions[notch::Options::Bluetooth],
+           "privacy by default");
+    u.hubAction(911);
+    expect(u.hub == 37 && u.islandOptions.on == defaults && !u.islandOn90, "AirPods setup keeps opt-ins independent");
+    u.noticePending = true;
+    u.noticeRequest = 11;
+    u.finishPermission(10, LPARAM(notices::Access::Allowed));
+    expect(u.noticePending && u.islandOptions.on == defaults, "ignore stale notification consent");
+    u.finishPermission(11, LPARAM(notices::Access::Denied));
+    expect(!u.noticePending && u.islandOptions.on == defaults, "denied notification access leaves switch off");
     for (int i = 0; i < notch::Options::Count; ++i) {
         u.hubAction(870 + i);
         expect(u.islandOptions.on[i] != defaults[i] && !u.islandOn90, "channel independent of main switch");
@@ -83,13 +93,15 @@ int verifyIslandUI() {
     expect(u.islandOptions.on == defaults && center == lines(dataDir / L"center.tsv") &&
                agenda == lines(dataDir / L"agenda.tsv") && layout == lines(dataDir / L"layout.conf"),
            "opting back out roundtrips without touching settings, calendar or layout");
-    for (auto term : {L"上岛内容", L"微信消息提醒", L"微信"}) {
+    for (auto term : {L"上岛内容", L"微信消息提醒", L"系统通知", L"蓝牙电量", L"AirPods", L"降噪", L"微信",
+                      L"蓝牙", L"系统", L"通知"}) {
         u.query = term;
         Keys keys;
         u.add90(keys);
         auto setting = wstring(1, 31) + L"action90807";
         bool found = find(keys.begin(), keys.end(), setting) != keys.end();
-        expect(u.query == L"微信" ? !found : found, "find settings without displacing the app search result");
+        bool systemQuery = u.query == L"微信" || u.query == L"蓝牙" || u.query == L"系统" || u.query == L"通知";
+        expect(found != systemQuery, "find island settings without displacing apps or system settings");
     }
     u.query.clear();
     u.quick = u.attached96 = true;
@@ -115,9 +127,10 @@ int verifyIslandUI() {
                key.top - field.top == field.right - key.right && input.right < key.left,
            "even search insets and key alignment");
     auto original = u.startShape96;
-    u.startShape96 = {247, 191, 198, 36, 20, 1};
+    u.startShape96 = {247, 191, notch::Layout::playerHeight, notch::Layout::corner, 1};
     auto first = u.searchShape96(box, 0);
-    expect(first.radius == 36 && first.shoulder == 20 && first.half == 191 && first.height == 198,
+    expect(first.radius == notch::Layout::corner && first.half == 191 &&
+               first.height == notch::Layout::playerHeight,
            "search inherits full outline of originating panel");
     u.startShape96 = original;
     shot(L"island-search-empty.png");
